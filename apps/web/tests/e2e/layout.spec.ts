@@ -3,8 +3,10 @@ import { expect, test } from "@playwright/test";
 test("헤더 메뉴와 푸터 안내가 있어요 (docs/40 §3)", async ({ page }) => {
   await page.goto("/");
   const menu = page.getByRole("navigation", { name: "주 메뉴" });
-  for (const label of ["자리 이력", "정책자금", "폐업 지원", "내 사업장"]) {
-    await expect(menu.getByRole("link", { name: label })).toBeVisible();
+  await expect(menu.getByRole("link")).toHaveText(["자리 이력", "데이터와 방법"]);
+  // 보류 모듈(ADR-030)로 가는 링크가 화면 어디에도 없다 (T-107)
+  for (const href of ["/funding", "/closure", "/profile"]) {
+    await expect(page.locator(`a[href^="${href}"]`)).toHaveCount(0);
   }
   const footer = page.getByRole("contentinfo");
   await expect(footer).toContainText("행정안전부 인허가 데이터");

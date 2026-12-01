@@ -1,11 +1,10 @@
 import Link from "next/link";
 
-// docs/40 §3: 서비스명, 메뉴(자리 이력 · 정책자금 · 폐업 지원 · 내 사업장)
-const MENU = [
+// docs/40 §3: 서비스명, 메뉴(자리 이력 · 데이터와 방법). 정책자금·폐업 지원·내 사업장은
+// 보류 모듈이라 넣지 않는다(ADR-030, T-107). 모듈을 다시 시작할 때 넣는다
+export const MENU = [
   { href: "/", label: "자리 이력" },
-  { href: "/funding", label: "정책자금" },
-  { href: "/closure", label: "폐업 지원" },
-  { href: "/profile", label: "내 사업장" },
+  { href: "/methodology", label: "데이터와 방법" },
 ] as const;
 
 export function SiteHeader() {

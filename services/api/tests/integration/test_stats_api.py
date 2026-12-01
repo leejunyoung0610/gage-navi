@@ -75,7 +75,12 @@ def client(migrated_db_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Te
 def test_empty_tables_give_nulls(migrated_db_url: str, client: TestClient) -> None:
     _execute(migrated_db_url, [("TRUNCATE model_card, search_match_result", {})])
     data = client.get(URL).json()["data"]
-    assert data == {"method_version": None, "model_card": None, "search_match": None}
+    assert data == {
+        "method_version": None,
+        "model_card": None,
+        "search_match": None,
+        "coverage": None,
+    }
 
 
 def test_latest_non_w0_card_and_latest_search_match(

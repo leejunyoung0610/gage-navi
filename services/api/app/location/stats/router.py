@@ -1,10 +1,12 @@
-"""GET /api/v1/stats/model-card — 방법론 페이지 데이터 (docs/30 §2, docs/40 §4.9, T-034).
+"""GET /api/v1/stats/model-card — 방법론·홈 데이터 (docs/30 §2, docs/40 §4.1·§4.9, T-034·T-107).
 
-모형 카드(`model_card`)와 검색 일치율(`search_match_result`)을 함께 준다. 쓰기는 없다.
+모형 카드(`model_card`)와 검색 일치율(`search_match_result`), 데이터 규모(`coverage`)를
+함께 준다. 쓰기는 없다.
 """
 
 import asyncio
 import logging
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Response
@@ -15,6 +17,7 @@ from app.address.search_match import SearchMatchPayload
 from app.core.db import get_engine
 from app.core.errors import ApiError, ErrorCode, ErrorResponse
 from app.core.request_id import current_request_id
+from app.location.places.queries import PlaceReader
 from app.location.stats.card import ModelCardPayload
 
 logger = logging.getLogger(__name__)
@@ -32,11 +35,29 @@ WHERE method_version <> 'w0' ORDER BY id DESC LIMIT 1
 """
 _LATEST_SEARCH_MATCH = "SELECT payload FROM search_match_result ORDER BY id DESC LIMIT 1"
 
+# 홈의 데이터 규모 (docs/30 `coverage`, T-107): 이력에 보이는 기록 `H`(docs/10 §7.1)의
+# 건수와 필지 수. 장소 응답과 같은 집합이다
+_COVERAGE = """
+SELECT count(*), coalesce(sum(n), 0) FROM (
+  SELECT r.pnu, count(*) AS n FROM license_record r
+  WHERE r.pnu IS NOT NULL AND NOT r.no_fixed_place
+    AND NOT EXISTS (SELECT 1 FROM record_suppression x WHERE x.record_id = r.id)
+  GROUP BY r.pnu
+) per_parcel
+"""
+
+
+class Coverage(BaseModel):
+    record_count: int
+    parcel_count: int
+    data_as_of: date
+
 
 class ModelCardData(BaseModel):
     method_version: str | None  # 모형 카드가 없으면 null
     model_card: ModelCardPayload | None
     search_match: SearchMatchPayload | None
+    coverage: Coverage | None  # 검증된 스냅샷이 없으면 null
 
 
 class StatsMeta(BaseModel):
@@ -48,22 +69,30 @@ class ModelCardResponse(BaseModel):
     meta: StatsMeta
 
 
-async def _read() -> tuple[tuple[str, Any] | None, Any | None]:
+async def _read() -> tuple[tuple[str, Any] | None, Any | None, Coverage | None]:
     async with asyncio.timeout(QUERY_TIMEOUT_SECONDS):
         async with get_engine().connect() as conn:
             card = (await conn.execute(text(_LATEST_CARD))).one_or_none()
             match = (await conn.execute(text(_LATEST_SEARCH_MATCH))).scalar()
-    return (None if card is None else (str(card[0]), card[1])), match
+            as_of = await PlaceReader(conn).as_of()
+            coverage = None
+            if as_of is not None:
+                parcels, records = (await conn.execute(text(_COVERAGE))).one()
+                coverage = Coverage(
+                    record_count=int(records), parcel_count=int(parcels), data_as_of=as_of
+                )
+    return (None if card is None else (str(card[0]), card[1])), match, coverage
 
 
 @router.get("/stats/model-card", responses={503: {"model": ErrorResponse}})
 async def get_model_card(response: Response) -> ModelCardResponse:
     try:
-        card, match = await _read()
+        card, match, coverage = await _read()
         data = ModelCardData(
             method_version=None if card is None else card[0],
             model_card=None if card is None else ModelCardPayload.model_validate(card[1]),
             search_match=None if match is None else SearchMatchPayload.model_validate(match),
+            coverage=coverage,
         )
     except Exception as exc:
         logger.warning("stats: model card lookup failed (%s)", type(exc).__name__)

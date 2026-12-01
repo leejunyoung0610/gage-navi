@@ -69,7 +69,16 @@ test.describe("사람 브라우저로 바꾼 경우 (테스트 쪽에서만)", (
 
   test("첫 방문은 한 번만, 예/아니오는 날짜만 담아 가상 API로 보낸다", async ({ page }) => {
     const requests = recordRequests(page);
-    await visitHomeAndFloor(page);
+    // 홈의 첫 방문 전송이 끝난 뒤 넘어간다. 전송 중에 페이지를 떠나면 요청이 끊기고, 설계대로
+    // 다음 페이지에서 다시 보내므로(docs/40 §10) 이벤트가 하나 더 생긴다 — 홈이 요청 때 렌더로
+    // 바뀐 뒤(T-107) 이 경합이 드러났다
+    const firstVisitSent = page.waitForResponse(
+      (r) => r.url() === EVENTS_URL && r.request().method() === "POST",
+    );
+    await page.goto("/");
+    await firstVisitSent;
+    await page.goto(`/place/${PNU}/1`);
+    await expect(page.getByRole("heading", { name: "계약 판단에 도움이 됐나요?" })).toBeVisible();
     await page.getByRole("button", { name: "예" }).click();
     await expect(page.getByText("알려 주셔서 고마워요.")).toBeVisible();
     await expect.poll(() => measureEvents(requests)).toHaveLength(2);

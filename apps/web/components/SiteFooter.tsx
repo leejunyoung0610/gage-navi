@@ -1,11 +1,11 @@
 import Link from "next/link";
 
-// docs/40 §3: 데이터 출처, 방법론 링크, 대행·수수료 없음, 정정 요청 안내, 개인정보 안내
+// docs/40 §3: 데이터 출처(공고 기관은 정책자금 모듈 재개 때, ADR-030), 방법론 링크, 대행·수수료 없음, 정정 요청 안내, 개인정보 안내
 export function SiteFooter() {
   return (
     <footer className="border-line bg-surface text-muted mt-12 border-t">
       <div className="max-w-page mx-auto space-y-2 px-4 py-6 text-sm">
-        <p>데이터 출처: 행정안전부 인허가 데이터, 각 지원사업 공고 기관</p>
+        <p>데이터 출처: 행정안전부 인허가 데이터</p>
         <p>
           <Link href="/methodology" className="min-h-touch inline-flex items-center underline">
             데이터와 계산 방법 보기

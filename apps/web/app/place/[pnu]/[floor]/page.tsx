@@ -10,6 +10,7 @@ import { PlaceNotices } from "@/components/PlaceNotices";
 import { daysToMonths, formatCount, formatFloor, formatMonths } from "@/lib/format";
 import { isIndexableFloor, pageRobots } from "@/lib/indexing";
 import { fetchFloor, type FloorData } from "@/lib/place";
+import { shareMetadata } from "@/lib/share";
 
 // ISR 1일 (docs/40 §2)
 export const revalidate = 86400;
@@ -29,10 +30,14 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   const result = await fetchFloor(pnu, floor);
   if (result.kind !== "ok") return { title: "층 가게 이력" };
   const where = `${result.data.jibun_label} ${floorLabel(result.data.floor) ?? ""}`.trim();
-  // 설명에 평가적 표현을 쓰지 않는다 (docs/40 §4.4-7)
+  // 설명에 평가적 표현·상호를 쓰지 않는다 (docs/40 §4.4-7·§12). 이미지는 층 페이지 공통
+  const count = formatCount(result.data.summary.record_count);
   return {
-    title: `${where} 가게 이력`,
-    description: `${where}에 신고된 식품 업소 인허가 기록과 참고 통계예요.`,
+    ...shareMetadata({
+      title: `${where} 가게 이력`,
+      description: `${where}의 식품 업소 인허가 기록 ${count}건과 영업 기간이에요.`,
+      image: "floor",
+    }),
     // 기록(숨김 제외) 2건 이상인 층만 색인 허용 (docs/40 §9)
     robots: pageRobots(isIndexableFloor(result.data.summary.record_count)),
   };

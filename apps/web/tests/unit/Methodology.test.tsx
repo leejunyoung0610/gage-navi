@@ -168,7 +168,12 @@ const MATCH: SearchMatch = {
   ],
 };
 
-const DATA: ModelCardData = { method_version: "2031.1.1", model_card: CARD, search_match: MATCH };
+const DATA: ModelCardData = {
+  method_version: "2031.1.1",
+  model_card: CARD,
+  search_match: MATCH,
+  coverage: null,
+};
 
 function section(name: string): HTMLElement {
   return screen.getByRole("region", { name });
@@ -268,7 +273,11 @@ describe("방법론 페이지 (docs/40 §4.9)", () => {
   });
 
   it("아직 계산하지 않았으면 그렇게 말하고 정의·한계는 보여줘요", () => {
-    render(<Methodology data={{ method_version: null, model_card: null, search_match: null }} />);
+    render(
+      <Methodology
+        data={{ method_version: null, model_card: null, search_match: null, coverage: null }}
+      />,
+    );
     expect(section("주소 검색으로 필지를 찾는 정확도").textContent).toContain(
       "아직 계산하지 않았어요.",
     );
