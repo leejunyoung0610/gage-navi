@@ -201,11 +201,12 @@
 - **인증이 없다.** 직접 요청으로 숫자를 부풀릴 수 있다(docs/70 §5 측정 한계). 호출 제한 120회/분(IP, 메모리), 429. DB 오류는 503 `SERVICE_UNAVAILABLE`
 
 ### `GET /api/v1/stats/model-card`
-방법론 페이지(docs/40 §4.9) 데이터. 모형 카드와 검색 일치율을 함께 준다(T-034, 2026-10-19 사용자 결정 — 화면이 한 번에 읽는다)
+방법론 페이지(docs/40 §4.9)·홈(docs/40 §4.1) 데이터. 모형 카드와 검색 일치율, 데이터 규모를 함께 준다(T-034, 2026-10-19 사용자 결정 — 화면이 한 번에 읽는다. `coverage`는 T-107, 2026-12-01)
 ```json
 {"data": {
   "method_version": "2026.10.1",
   "model_card": {"data": {"snapshot_label": "2026-10", "as_of": "2026-10-07"}, "base_rates": [], "logit": {}, "out_of_time": {}},
+  "coverage": {"record_count": 702057, "parcel_count": 157898, "data_as_of": "2026-10-07"},
   "search_match": {
     "measured_on": "2026-10-14", "seed": 20261013, "remeasure": false,
     "population": 407816, "sample_size": 2000,
@@ -224,6 +225,12 @@
   - `failures` = 판정용으로 일치하지 않은 건의 유형별 건수(`keyword_error`·`transport_error`·`no_result`·`jibun_changed`·`other`, docs/50 §7 순서, 0건 포함)
   - `by_open_year` = 개업연도 구간별(`1999년 이전`·`2000~2009`·`2010~2015`·`2016~2020`·`2021년 이후`, 개업일 없는 기록이 있으면 `개업일 없음`). 표본이 없는 구간은 빠진다
   - 건별 결과(기록 키·주소)는 내보내지 않는다
+- `coverage` (T-107): 홈의 데이터 규모·기준일. 요청 때 센다. 두 숫자 모두 **이력에 보이는 기록 `H`**(docs/10 §7.1 — `pnu`가 있고 `no_fixed_place = false`이며 `record_suppression`에 없는 기록, 장소 응답과 같은 집합)로 센다(2026-12-01 사용자 결정)
+  - `record_count` = `H` 건수
+  - `parcel_count` = `H`의 서로 다른 `pnu` 수(= 필지 페이지가 열리는 필지 수)
+  - 같은 날 로컬 DB에서 잰 차이(2026-12-01): `license_record` 전체 704,116건 = `H` 702,057건 + `pnu` 없음 748건 + 고정 자리 없음 1,354건 − 둘 다 43건. 고정 자리가 없는 기록만 있는 `pnu` 84곳은 `parcel`에 없어 필지 수(157,898)에 들지 않는다(전체 `pnu` 157,982곳)
+  - `data_as_of` = 장소 응답의 `data_as_of`와 같은 값(검증된 최신 스냅샷의 원천 갱신 시점 중 가장 이른 날, 한국 시간)
+  - 검증된 스냅샷이 없으면 `null`
 - `Cache-Control: public, max-age=300`. DB 오류는 503 `SERVICE_UNAVAILABLE`
 
 ### `GET /api/v1/sitemap/sigungu`

@@ -20,7 +20,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   if (place.kind !== "ok") return { title: "필지 가게 이력" };
   return {
     title: `${place.data.jibun_label} 가게 이력`,
-    description: `${place.data.jibun_label}에 신고된 식품 업소 인허가 기록이에요.`,
+    description: `${place.data.jibun_label} 식품 업소 인허가 기록과 층별 이력이에요.`,
   };
 }
 

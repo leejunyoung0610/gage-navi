@@ -452,6 +452,18 @@ export interface components {
             data: components["schemas"]["CorrectionCreated"];
             meta: components["schemas"]["CreatedMeta"];
         };
+        /** Coverage */
+        Coverage: {
+            /** Record Count */
+            record_count: number;
+            /** Parcel Count */
+            parcel_count: number;
+            /**
+             * Data As Of
+             * Format: date
+             */
+            data_as_of: string;
+        };
         /** CreatedMeta */
         CreatedMeta: {
             /** Request Id */
@@ -762,6 +774,7 @@ export interface components {
             method_version: string | null;
             model_card: components["schemas"]["ModelCardPayload"] | null;
             search_match: components["schemas"]["SearchMatchPayload"] | null;
+            coverage: components["schemas"]["Coverage"] | null;
         };
         /**
          * ModelCardPayload

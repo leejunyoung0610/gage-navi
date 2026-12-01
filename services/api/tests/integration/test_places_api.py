@@ -431,3 +431,46 @@ def test_hidden_record_changes_bucket(api: TestClient, migrated_db_url: str) -> 
     # 화면 이력에서 빠진 기록 수와 숫자가 맞는다
     closed = [r for r in data["history"] if r["status"] == "closed" and not r["bulk_closure"]]
     assert len(closed) == after["prior_closures_now"]
+
+
+def test_stats_coverage_counts_visible_records(
+    api: TestClient, migrated_db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """홈의 데이터 규모(docs/30 `coverage`, T-107)는 이력에 보이는 기록 `H`로 센다."""
+    from app.location.stats import router as stats_router
+
+    engine = create_async_engine(migrated_db_url, poolclass=NullPool)
+    monkeypatch.setattr(stats_router, "get_engine", lambda: engine)
+    # 시드의 모형 카드는 층 규모 판정만 든 가상 값이라 응답 형식에 맞지 않는다 → 지운다.
+    # 필지가 없는 기록(가상 예시)은 세지 않는다
+    _run(
+        migrated_db_url,
+        [
+            "DELETE FROM model_card",
+            "INSERT INTO license_record (id, license_type, mgmt_no, jurisdiction_code, name, "
+            "biz_category, status, status_raw, parse_version) VALUES "
+            "(99, 'general_restaurant', 'Z9', '3040000', '가상업소 Z9', '한식', "
+            "'open', 'open', 'v')",
+        ],
+    )
+    coverage = api.get("/api/v1/stats/model-card").json()["data"]["coverage"]
+    # 시드 17건 + 99 = 18건 − 필지 없음(99) − 고정된 자리 없음(15, 54) − 숨김(14, 53)
+    # = 13건, 필지 2곳
+    assert coverage == {"record_count": 13, "parcel_count": 2, "data_as_of": AS_OF}
+    _run(
+        migrated_db_url, ["INSERT INTO record_suppression (record_id, reason) VALUES (61, '가상')"]
+    )
+    coverage = api.get("/api/v1/stats/model-card").json()["data"]["coverage"]
+    # 숨김으로 기록이 하나도 남지 않은 필지는 빠진다
+    assert coverage == {"record_count": 12, "parcel_count": 1, "data_as_of": AS_OF}
+
+
+def test_stats_coverage_is_null_without_validated_snapshot(
+    api: TestClient, migrated_db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.location.stats import router as stats_router
+
+    engine = create_async_engine(migrated_db_url, poolclass=NullPool)
+    monkeypatch.setattr(stats_router, "get_engine", lambda: engine)
+    _run(migrated_db_url, ["DELETE FROM model_card", "UPDATE data_snapshot SET status = 'failed'"])
+    assert api.get("/api/v1/stats/model-card").json()["data"]["coverage"] is None

@@ -7,6 +7,8 @@ import { createServer } from "node:http";
 const PORT = Number(process.env.MOCK_API_PORT ?? 4010);
 
 export const PNU = "1121510700100470001"; // 가상 예시
+// 홈 "예시 자리 보기"의 필지(lib/home.ts). 목 API는 이 필지에도 가상 층 데이터를 준다(실제 기록 아님)
+export const EXAMPLE_PNU = "1144012000102470022";
 const META = { request_id: "01JE2EMOCK0000000000000000", data_as_of: "2026-11-01" };
 const LONG_LABEL = "가상특별시 가상구 아주긴이름의가상동 1234-5678";
 const LONG_NAME = "VirtualExampleRestaurantWithAVeryLongNameWithoutSpaces가상가게";
@@ -298,13 +300,22 @@ createServer((req, res) => {
   }
   if (path === "/api/v1/stats/model-card") {
     return send(res, 200, {
-      data: { method_version: "2026.10.1", model_card: modelCard, search_match: searchMatch },
+      data: {
+        method_version: "2026.10.1",
+        model_card: modelCard,
+        search_match: searchMatch,
+        // 가상 예시 (홈 데이터 규모, T-107)
+        coverage: { record_count: 98765, parcel_count: 4321, data_as_of: "2026-10-07" },
+      },
       meta: { request_id: META.request_id },
     });
   }
   const floorMatch = /^\/api\/v1\/places\/(\d{19})\/floors\/([^/]+)$/.exec(path);
   if (floorMatch && floorMatch[1] === PNU && ["B1", "1"].includes(floorMatch[2])) {
     return send(res, 200, { data: floorData(floorMatch[2]), meta: META });
+  }
+  if (floorMatch && floorMatch[1] === EXAMPLE_PNU && floorMatch[2] === "1") {
+    return send(res, 200, { data: { ...floorData("1"), pnu: EXAMPLE_PNU }, meta: META });
   }
   if (path === `/api/v1/places/${PNU}`) return send(res, 200, { data: place, meta: META });
   return send(res, 404, {

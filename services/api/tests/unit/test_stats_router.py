@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from app.address.search_match import MATCH, NO_RESULT, SEED, Outcome, summarize
 from app.location.stats import router as stats_router
 from app.location.stats.card import compute
+from app.location.stats.router import Coverage
 from app.main import app
 from tests.unit.test_search_match import RECORD
 from tests.unit.test_stats_model import AS_OF, SIGUNGU, synthetic
@@ -34,9 +35,11 @@ def match_payload() -> dict[str, Any]:
     return payload.model_dump(mode="json")
 
 
-def _client(monkeypatch: pytest.MonkeyPatch, card: Any, match: Any) -> TestClient:
-    async def read() -> tuple[Any, Any]:
-        return card, match
+def _client(
+    monkeypatch: pytest.MonkeyPatch, card: Any, match: Any, coverage: Coverage | None = None
+) -> TestClient:
+    async def read() -> tuple[Any, Any, Coverage | None]:
+        return card, match, coverage
 
     monkeypatch.setattr(stats_router, "_read", read)
     return TestClient(app)
@@ -71,6 +74,7 @@ def test_nulls_when_nothing_computed(monkeypatch: pytest.MonkeyPatch) -> None:
         "method_version": None,
         "model_card": None,
         "search_match": None,
+        "coverage": None,
     }
 
 
@@ -83,9 +87,16 @@ def test_invalid_stored_payload_is_503(
 
 
 def test_db_error_is_503(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def broken() -> tuple[Any, Any]:
+    async def broken() -> tuple[Any, Any, Any]:
         raise OSError("가상 연결 오류")
 
     monkeypatch.setattr(stats_router, "_read", broken)
     response = TestClient(app).get(URL)
     assert response.status_code == 503
+
+
+def test_returns_coverage(monkeypatch: pytest.MonkeyPatch) -> None:
+    """홈의 데이터 규모 (docs/30 `coverage`, T-107). 값은 가상 예시."""
+    coverage = Coverage(record_count=12, parcel_count=3, data_as_of=date(2026, 10, 7))
+    data = _client(monkeypatch, None, None, coverage).get(URL).json()["data"]
+    assert data["coverage"] == {"record_count": 12, "parcel_count": 3, "data_as_of": "2026-10-07"}
