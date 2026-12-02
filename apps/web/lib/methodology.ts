@@ -14,6 +14,11 @@ export type SettingResult = Schemas["SettingResult"];
 export type ScaleResult = Schemas["ScaleResult"];
 export type BucketOut = Schemas["BucketOut"];
 export type SigunguOut = Schemas["SigunguOut"];
+export type GroupRateOut = Schemas["GroupRateOut"];
+export type Coverage = Schemas["Coverage"];
+
+/** 표시 조건: 표본이 이보다 작은 그룹은 화면에 내지 않는다 (docs/10 §7.2 정의값) */
+export const MIN_DISPLAY_N = 200;
 
 /** 응답 캐시 1일 (docs/40 §2) */
 export const METHODOLOGY_REVALIDATE_SECONDS = 86400;

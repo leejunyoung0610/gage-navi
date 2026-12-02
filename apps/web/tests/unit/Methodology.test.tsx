@@ -120,6 +120,25 @@ const CARD: ModelCard = {
   by_floor_scale_full_history: null,
   floor_record_count: null,
   single_with_open_neighbor: null,
+  by_attribute: {
+    floor_position: [
+      { group: "basement", n: 7001, events: 3001, rate: "0.4287", ci: ["0.4171", "0.4403"] },
+      { group: "ground", n: 9002, events: 3002, rate: "0.3335", ci: ["0.3238", "0.3433"] },
+      { group: "upper", n: 5003, events: 1503, rate: "0.3004", ci: ["0.2878", "0.3133"] },
+      { group: "other", n: 17, events: 2, rate: "0.1176", ci: ["0.0329", "0.3434"] },
+    ],
+    area_band: [
+      { group: "unknown", n: 311, events: 201, rate: "0.6463", ci: ["0.5916", "0.6974"] },
+      { group: "lt10", n: 6004, events: 2604, rate: "0.4337", ci: ["0.4212", "0.4463"] },
+      { group: "10-20", n: 5005, events: 1705, rate: "0.3407", ci: ["0.3276", "0.3539"] },
+      { group: "50+", n: 4006, events: 806, rate: "0.2012", ci: ["0.1890", "0.2139"] },
+    ],
+    open_year: [
+      { group: "2005", n: 1007, events: 307, rate: "0.3049", ci: ["0.2771", "0.3341"] },
+      { group: "2027", n: 199, events: 99, rate: "0.4975", ci: ["0.4288", "0.5662"] },
+      { group: "2028", n: 808, events: 408, rate: "0.5050", ci: ["0.4705", "0.5394"] },
+    ],
+  },
 };
 CARD.by_floor_scale!.large.buckets[4]!.n = 15000; // 대형의 4회 이상 15,000 / 20,000 = 75.0%
 
@@ -286,6 +305,127 @@ describe("방법론 페이지 (docs/40 §4.9)", () => {
     expect(section("자리(층)를 어떻게 정했나요").textContent).toContain(
       "필지(지번) 하나의 층 하나",
     );
+  });
+
+  it("과거 폐업 횟수별 차트는 점 + 95% 구간 선이고 표에도 같은 값이 있어요 (T-109)", () => {
+    render(<Methodology data={DATA} />);
+    const results = section("결과");
+    const plot = within(results).getByRole("list", {
+      name: "과거 폐업 횟수별 3년 내 폐업률 차트",
+    });
+    const items = within(plot).getAllByRole("listitem");
+    expect(items).toHaveLength(5);
+    expect(items[4]!.textContent).toContain("4회 이상");
+    expect(items[4]!.textContent).toContain("55.6% (30.0~40.0%, 1,000건)");
+    expect(plot.querySelectorAll("[data-mark='point']")).toHaveLength(5);
+    expect(plot.querySelectorAll("[data-mark='interval']")).toHaveLength(5);
+    expect(results.querySelector("[data-mark='bar']")).toBeNull();
+    const table = within(results).getByRole("table", {
+      name: "과거 폐업 횟수별 3년 내 폐업률 (서울 전체, 기본 설정)",
+    });
+    expect(table.textContent).toContain("55.6%");
+    expect(table.textContent).toContain("30.0~40.0%");
+  });
+
+  it("시간 외 검증 AUC 문장이 과거 폐업 차트 바로 뒤, 로지스틱보다 앞에 있어요 (ADR-005)", () => {
+    render(<Methodology data={DATA} />);
+    const results = section("결과");
+    const plot = within(results).getByRole("list", {
+      name: "과거 폐업 횟수별 3년 내 폐업률 차트",
+    });
+    const auc = within(results).getByRole("heading", { name: "개별 예측력은 매우 작아요" });
+    const logit = within(results).getByRole("heading", { name: "로지스틱 회귀" });
+    expect(plot.compareDocumentPosition(auc) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(auc.compareDocumentPosition(logit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("속성별 차트: 층 위치·면적대·개업연도, n 200 미만 그룹은 차트·표에서 빠져요 (T-109)", () => {
+    render(<Methodology data={DATA} />);
+    const results = section("결과");
+    const floor = within(results).getByRole("list", { name: "층 위치별 3년 내 폐업률 차트" });
+    expect(
+      within(floor)
+        .getAllByRole("listitem")
+        .map((li) => li.firstChild?.textContent),
+    ).toEqual(["지하", "1층", "2층 이상"]);
+    expect(floor.textContent).toContain("42.9% (41.7~44.0%, 7,001건)");
+    expect(floor.querySelectorAll("[data-mark='point']")).toHaveLength(3);
+    const area = within(results).getByRole("list", { name: "면적대별 3년 내 폐업률 차트" });
+    expect(
+      within(area)
+        .getAllByRole("listitem")
+        .map((li) => li.firstChild?.textContent),
+    ).toEqual(["면적 미상", "10평 미만", "10평 이상 20평 미만", "50평 이상"]);
+    const year = within(results).getByRole("list", { name: "개업연도별 3년 내 폐업률 차트" });
+    expect(
+      within(year)
+        .getAllByRole("listitem")
+        .map((li) => li.firstChild?.textContent),
+    ).toEqual(["2005년", "2028년"]);
+    const text = results.textContent ?? "";
+    expect(text).toContain("표본이 200건 미만인 2개 그룹은 뺐어요");
+    expect(text).toContain("마지막 해는 2028년 4월 6일까지 문을 연 가게만 들어 있어요");
+    expect(text).toContain("한 가지 속성으로만 나눈 비율이에요");
+    expect(text).toContain("이 자리의 앞날을 예측하는 값이 아니에요");
+    // 숨긴 그룹은 표에도 없다
+    const table = within(results).getByRole("table", { name: "속성별 3년 내 폐업률 (서울 전체)" });
+    expect(table.textContent).not.toContain("옥상");
+    expect(table.textContent).not.toContain("2027");
+    expect(table.textContent).toContain("64.6%");
+    expect(results.querySelector("[data-mark='bar']")).toBeNull();
+  });
+
+  it("속성별 값이 없는 옛 카드면 그 차트만 빠져요", () => {
+    render(<Methodology data={{ ...DATA, model_card: { ...CARD, by_attribute: null } }} />);
+    const results = section("결과");
+    expect(
+      within(results).queryByRole("list", { name: "층 위치별 3년 내 폐업률 차트" }),
+    ).toBeNull();
+    expect(results.textContent).toContain("속성별 폐업률은 아직 계산하지 않았어요.");
+  });
+
+  it("기록 수 계산 식을 응답에서 만들어요 (docs/30 record_breakdown)", () => {
+    render(
+      <Methodology
+        data={{
+          ...DATA,
+          coverage: {
+            record_count: 13,
+            parcel_count: 2,
+            data_as_of: "2031-04-05",
+            record_breakdown: {
+              total: 19,
+              without_pnu: 2,
+              no_fixed_place: 3,
+              without_pnu_and_no_fixed_place: 1,
+              suppressed: 2,
+            },
+          },
+        }}
+      />,
+    );
+    expect(section("데이터 출처와 기준일").textContent).toContain(
+      "전체 19건 − 필지 없음 2건 − 고정 자리 없음 3건 + 둘 다 1건 − 정정 요청으로 숨김 2건 = 이력에 보이는 기록 13건",
+    );
+  });
+
+  it("계산 식 항목이 없는 예전 응답(캐시)이어도 페이지가 열려요", () => {
+    const old = {
+      record_count: 13,
+      parcel_count: 2,
+      data_as_of: "2031-04-05",
+    } as unknown as NonNullable<ModelCardData["coverage"]>;
+    render(<Methodology data={{ ...DATA, coverage: old }} />);
+    expect(section("데이터 출처와 기준일").textContent).toContain(
+      "기록 수: 아직 계산하지 않았어요.",
+    );
+  });
+
+  it("데이터 규모가 없으면 계산 식 대신 아직 계산하지 않았다고 해요", () => {
+    render(<Methodology data={DATA} />);
+    const text = section("데이터 출처와 기준일").textContent ?? "";
+    expect(text).toContain("기록 수: 아직 계산하지 않았어요.");
+    expect(text).not.toContain("이력에 보이는 기록");
   });
 
   it("금지 표현을 쓰지 않아요 (docs/40 §6)", () => {

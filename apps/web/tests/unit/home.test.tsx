@@ -48,7 +48,19 @@ describe("홈 데이터 규모 (docs/40 §4.1)", () => {
   it("기록 수·필지 수·기준일을 응답에서 그려요", () => {
     render(
       <HomeCoverage
-        coverage={{ record_count: 12345, parcel_count: 678, data_as_of: "2031-02-03" }}
+        coverage={{
+          record_count: 12345,
+          parcel_count: 678,
+          data_as_of: "2031-02-03",
+          // 가상 예시
+          record_breakdown: {
+            total: 12400,
+            without_pnu: 30,
+            no_fixed_place: 30,
+            without_pnu_and_no_fixed_place: 5,
+            suppressed: 0,
+          },
+        }}
       />,
     );
     expect(screen.getByText("12,345건")).toBeTruthy();
