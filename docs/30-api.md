@@ -206,7 +206,9 @@
 {"data": {
   "method_version": "2026.10.1",
   "model_card": {"data": {"snapshot_label": "2026-10", "as_of": "2026-10-07"}, "base_rates": [], "logit": {}, "out_of_time": {}},
-  "coverage": {"record_count": 702057, "parcel_count": 157898, "data_as_of": "2026-10-07"},
+  "coverage": {"record_count": 702057, "parcel_count": 157898, "data_as_of": "2026-10-07",
+               "record_breakdown": {"total": 704116, "without_pnu": 748, "no_fixed_place": 1354,
+                                    "without_pnu_and_no_fixed_place": 43, "suppressed": 0}},
   "search_match": {
     "measured_on": "2026-10-14", "seed": 20261013, "remeasure": false,
     "population": 407816, "sample_size": 2000,
@@ -228,6 +230,9 @@
 - `coverage` (T-107): 홈의 데이터 규모·기준일. 요청 때 센다. 두 숫자 모두 **이력에 보이는 기록 `H`**(docs/10 §7.1 — `pnu`가 있고 `no_fixed_place = false`이며 `record_suppression`에 없는 기록, 장소 응답과 같은 집합)로 센다(2026-12-01 사용자 결정)
   - `record_count` = `H` 건수
   - `parcel_count` = `H`의 서로 다른 `pnu` 수(= 필지 페이지가 열리는 필지 수)
+  - `record_breakdown` (T-109, 2026-12-02): 방법론 페이지의 기록 수 계산 식. 요청 때 `license_record`에서 센다
+    - `total` = `license_record` 전체, `without_pnu` = `pnu` 없음, `no_fixed_place` = `no_fixed_place = true`, `without_pnu_and_no_fixed_place` = 둘 다, `suppressed` = `pnu`가 있고 고정 자리가 있지만 `record_suppression`에 있는 기록
+    - 항상 `record_count = total − without_pnu − no_fixed_place + without_pnu_and_no_fixed_place − suppressed`(테스트로 검사)
   - 같은 날 로컬 DB에서 잰 차이(2026-12-01): `license_record` 전체 704,116건 = `H` 702,057건 + `pnu` 없음 748건 + 고정 자리 없음 1,354건 − 둘 다 43건. 고정 자리가 없는 기록만 있는 `pnu` 84곳은 `parcel`에 없어 필지 수(157,898)에 들지 않는다(전체 `pnu` 157,982곳)
   - `data_as_of` = 장소 응답의 `data_as_of`와 같은 값(검증된 최신 스냅샷의 원천 갱신 시점 중 가장 이른 날, 한국 시간)
   - 검증된 스냅샷이 없으면 `null`
