@@ -45,6 +45,7 @@ from app.location.stats.model import (
     model_frame,
     out_of_time,
 )
+from app.location.stats.region import RegionRatesOut, region_rates
 
 SEOUL = "11"
 FOOD3 = "food3"
@@ -288,6 +289,7 @@ class ModelCardPayload(_Model):
     floor_record_count: FloorRecordCountOut | None
     single_with_open_neighbor: OpenNeighborOut | None  # 사후 참고
     by_attribute: AttributeOut | None = None  # T-109 전 카드에는 없다
+    by_region: RegionRatesOut | None = None  # 구별 3년 내 폐업률 (T-124 전 카드에는 없다)
 
 
 @dataclass(frozen=True)
@@ -571,8 +573,16 @@ def by_attribute(cohort: pd.DataFrame) -> AttributeOut:
     )
 
 
-def compute(records: pd.DataFrame, as_of: date, sigungu_labels: dict[str, str]) -> Computation:
-    """method_version `2026.10.1`: 기본 설정의 기준율·모형과 민감도 설정들, 판정."""
+def compute(
+    records: pd.DataFrame,
+    as_of: date,
+    sigungu_labels: dict[str, str],
+    region_codes: list[str] | None = None,
+) -> Computation:
+    """method_version `2026.10.1`: 기본 설정의 기준율·모형과 민감도 설정들, 판정.
+
+    `region_codes`(구 목록)를 주면 구별 3년 내 폐업률(`by_region`, docs/10 §7.5)도 계산한다.
+    """
     last_opened = cohort_to(as_of)
     default = Setting()
     cohorts: dict[Setting, pd.DataFrame] = {}
@@ -653,6 +663,11 @@ def compute(records: pd.DataFrame, as_of: date, sigungu_labels: dict[str, str]) 
             cohort, scale, has_open_neighbor(records, as_of)
         ),
         by_attribute=by_attribute(cohort),
+        by_region=None
+        if region_codes is None
+        else region_rates(
+            cohort, scale, {name: getattr(scales, name).holds for name in SCALES}, region_codes
+        ),
     )
     return Computation(METHOD_VERSION, FOOD3, SINCE, last_opened, card, rates)
 

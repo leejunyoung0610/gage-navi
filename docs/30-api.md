@@ -239,6 +239,39 @@
   - 검증된 스냅샷이 없으면 `null`
 - `Cache-Control: public, max-age=300`. DB 오류는 503 `SERVICE_UNAVAILABLE`
 
+### `GET /api/v1/stats/regions?level=sigungu&parent=11`
+홈(docs/40 §4.1)의 구별 지표와 시트 핵심 숫자 4개(T-124, 2026-12-03). 정의는 docs/10 §7.5(사전 등록)
+```json
+{"data": {
+  "level": "sigungu", "parent": "11", "method_version": "2026.10.1", "evidence_key": "docs/10 §7.5",
+  "closure_rate_basis": {"snapshot_label": "2026-10", "as_of": "2026-10-07",
+                         "cohort_from": "2005-01-01", "cohort_to": "2023-10-08",
+                         "excluded_floor_scales": ["large"], "min_n": 200},
+  "count_basis": {"data_as_of": "2026-10-07", "month": "2026-09"},
+  "seoul": {"code": "11", "name": "서울특별시",
+            "closure_rate": {"status": "ok", "n": 200000, "rate": "0.3200", "ci": ["0.3180", "0.3220"], "band": null},
+            "counts": {"records": 700000, "open_now": 100000, "opened_in_month": 1000,
+                       "closed_in_month": 900, "closed_bulk_excluded": 0}},
+  "regions": [{"code": "11110", "name": "종로구",
+               "closure_rate": {"status": "ok", "n": 8000, "rate": "0.3000", "ci": ["0.2900", "0.3100"], "band": "lower"},
+               "counts": {"records": 30000, "open_now": 5000, "opened_in_month": 50,
+                          "closed_in_month": 40, "closed_bulk_excluded": 0}}]
+ },
+ "meta": {"request_id": "01J…"}}
+```
+(값은 형식 설명용이다)
+- `level`은 `sigungu`, `parent`는 `11`(서울)만 지원한다. 그 밖의 값은 422 `VALIDATION_ERROR`(`details.fields.level` 또는 `details.fields.parent` = `"unsupported_value"`)
+- `regions`: 서울 자치구 25곳(`legal_dong`의 폐지되지 않은 `11…` 시군구), **`code` 오름차순**. 폐업률 순으로 줄 세우지 않고 순위·점수 필드가 없다(ADR-005)
+- `closure_rate`(3년 내 폐업률): 최신 모형 카드(`model-card`와 같은 카드)의 `by_region`에서 읽는다
+  - `status` = `ok` / `insufficient_sample`(n < 200 — 화면 "표본이 적어요"). `insufficient_sample`이면 `rate`·`ci`·`band`가 `null`이고 `n`만 있다
+  - `band`(구만): `lower` 서울보다 낮음 / `similar` 비슷함 / `higher` 서울보다 높음(docs/10 §7.5 표). 서울은 항상 `null`
+  - `rate`·`ci`는 소수 4자리 문자열. 구 `n`의 합 = 서울 `n`
+  - 모형 카드가 없거나 `by_region`이 없으면 `closure_rate_basis`와 모든 `closure_rate`가 `null`
+- `counts`(셈 3개 — 기록 수 / 지금 영업 중 / 기준일 전 한 달 개업·폐업): 요청 때 이력에 보이는 기록 `H`에서 센다(`coverage`와 같은 집합). 표본 하한을 적용하지 않는다. 구 값의 합 = 서울 값
+  - `count_basis.month` = 기준일(`data_as_of`)이 속한 달의 바로 앞 달(`YYYY-MM`). `opened_in_month`·`closed_in_month`는 그 달의 개업·폐업(신고 기준), `closed_in_month`는 폐업 처리 몰린 날 폐업을 뺀 수이고 뺀 수는 `closed_bulk_excluded`
+  - 검증된 스냅샷이 없으면 `count_basis`와 모든 `counts`가 `null`
+- 호출 제한은 조회와 같고(120회/분), `Cache-Control: public, max-age=300`. DB 오류는 503 `SERVICE_UNAVAILABLE`
+
 ### `GET /api/v1/sitemap/sigungu`
 웹 사이트맵 색인(docs/40 §9) 데이터. 사이트맵에 넣을 층 페이지 — `floor_summary.record_count ≥ 2`인 층 — 이 있는 시군구(PNU 앞 5자리)와 층 수(T-035, 2026-10-19 사용자 결정)
 ```json

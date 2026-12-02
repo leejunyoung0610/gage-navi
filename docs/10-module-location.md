@@ -370,7 +370,10 @@ bulk(j, d) = c(j, d) >= 30 AND c(j, d) >= 10 * m(j)
   "floor_record_count": {"four_plus": []},
   "single_with_open_neighbor": {},
   "by_attribute": {"floor_position": [{"group": "ground", "n": 0, "events": 0, "rate": "0.0000", "ci": ["0.0000", "0.0000"]}],
-                   "area_band": [], "open_year": []}
+                   "area_band": [], "open_year": []},
+  "by_region": {"excluded_floor_scales": ["large"],
+                "seoul": {"n": 0, "events": 0, "rate": "0.0000", "ci": ["0.0000", "0.0000"]},
+                "sigungu": [{"code": "11110", "n": 0, "events": 0, "rate": "0.0000", "ci": ["0.0000", "0.0000"], "band": "similar"}]}
 }
 ```
 (값은 W0 일반음식점 결과 예시. 실제 값은 식품 3종으로 재계산. `base_rates`는 서울 전체)
@@ -378,7 +381,7 @@ bulk(j, d) = c(j, d) >= 30 AND c(j, d) >= 10 * m(j)
 - 로지스틱 표본 = 코호트 중 `area_m2 > 0`이고 `sigungu_code`가 있는 기록(`logit.n`). 기준율 표는 면적 조건 없이 코호트 전체로 낸다
 - 다른 층 통제 변수 = 같은 필지(`pnu`, 층 미상 기록 포함)에서 개업일 전에 폐업한 기록 수 − 같은 층키의 과거 폐업 횟수, 0~20으로 자른 값. 세지 않는 폐업은 과거 폐업 횟수와 같다
 - `by_sigungu`·`out_of_time`·`with_other_floor_control`은 기본 설정에서만 계산한다. `by_sigungu`의 표준오차도 층키 클러스터다(W0 재현 모드는 W0 스크립트처럼 클러스터 없이)
-- `--method-version w0`(§7.4)는 `license_record`의 일반음식점 기록으로 계산해 `method_version='w0'`, `license_group='general_restaurant'`, 서울 전체(`scope_code='11'`)만 저장한다. 설정·민감도·판정은 없다(`default_setting`·`sensitivity`·`robustness`·`by_floor_scale`·`by_floor_scale_full_history`·`floor_record_count`·`single_with_open_neighbor`·`by_attribute`가 `null`)
+- `--method-version w0`(§7.4)는 `license_record`의 일반음식점 기록으로 계산해 `method_version='w0'`, `license_group='general_restaurant'`, 서울 전체(`scope_code='11'`)만 저장한다. 설정·민감도·판정은 없다(`default_setting`·`sensitivity`·`robustness`·`by_floor_scale`·`by_floor_scale_full_history`·`floor_record_count`·`single_with_open_neighbor`·`by_attribute`·`by_region`이 `null`)
 
 **민감도 설정 (2026-10-13 결정)** — 전체 조합이 아니라 **기본 설정(§7.2)에서 한 번에 한 항목만 바꿔** 계산한다. 설정마다 결과 항목은 `{is_default, n, event_rate, buckets[{bucket, n, events, rate, ci}], logit{n, or_per_prior, ci, p}, criterion_a, criterion_b}` (버킷은 서울 전체)
 
@@ -544,6 +547,7 @@ bulk(j, d) = c(j, d) >= 30 AND c(j, d) >= 10 * m(j)
   - 범례에 "신뢰구간 기준, 표본이 커서 작은 차이도 구별될 수 있어요"를 적는다(docs/40 §4.1). 색만으로 전하지 않고 구간 이름을 글자로 쓴다
   - 순위·점수는 만들지 않는다(ADR-005). 구를 폐업률 순으로 줄 세우지 않는다
   - **한계**(보고서에 적는다): 25개 구를 한꺼번에 서울과 비교하고 다중 비교 보정을 하지 않으므로 실제 차이가 없어도 우연히 `lower`·`higher`가 나올 수 있다. 서울 값은 그 구를 포함하므로 둘은 독립 표본이 아니다
+- 저장 형식(모형 카드 `by_region`): `{excluded_floor_scales, seoul{n, events, rate, ci}, sigungu[{code, n, events, rate, ci, band}]}`. `sigungu`는 구 목록 전체(`code` 오름차순, n 0 포함). n = 0이면 `rate`·`ci`가 `null`, n < 200이면 `band`가 `null`. 모형 카드에는 n < 200인 값도 싣고(`by_attribute`와 같다) API가 숨긴다
 - 모형 카드가 없거나 `by_region`이 없으면(T-124 전 카드) API의 폐업률 값은 `null`
 
 **셈 3개** (요청 때 `license_record`에서 센다 — `coverage`(docs/30)와 같은 방식, 숨김 처리가 바로 반영된다. 표본 하한을 적용하지 않는다)

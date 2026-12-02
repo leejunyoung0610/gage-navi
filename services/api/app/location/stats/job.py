@@ -56,6 +56,11 @@ _SIGUNGU = """
 SELECT DISTINCT left(code, 5), sigungu, abolished FROM legal_dong
 WHERE sigungu IS NOT NULL ORDER BY abolished DESC
 """
+# 구 목록 (docs/10 §7.5): 폐지되지 않은 서울 법정동의 시군구 코드
+REGIONS_SQL = """
+SELECT DISTINCT left(code, 5) FROM legal_dong
+WHERE NOT abolished AND code LIKE '11%' AND sigungu IS NOT NULL ORDER BY 1
+"""
 _DELETE_RATES = """
 DELETE FROM base_rate
 WHERE snapshot_label = :snapshot_label AND method_version = :method_version
@@ -144,7 +149,8 @@ async def compute_base_rates(
                 (await conn.execute(text(_RECORDS))).all(), columns=list(_COLUMNS)
             )
             labels = {str(code): str(name) for code, name, _ in await conn.execute(text(_SIGUNGU))}
-            computation = compute(records, as_of, labels)
+            regions = [str(code) for (code,) in await conn.execute(text(REGIONS_SQL))]
+            computation = compute(records, as_of, labels, regions)
         robustness = computation.card.robustness
         saved = robustness is None or robustness.holds
         if saved:
