@@ -176,11 +176,11 @@ function CorrectionSheet({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="max-w-page max-h-[90dvh] w-full overflow-y-auto rounded-t-2xl bg-white p-4"
+        className="max-w-page max-h-[90dvh] w-full overflow-y-auto rounded-t-2xl bg-raised p-4"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2">
-          <h2 id={titleId} className="text-lg font-bold">
+          <h2 id={titleId} className="text-xl font-bold">
             {TEXT.title}
           </h2>
           <button type="button" className="min-h-touch px-2 underline" onClick={onClose}>
@@ -200,7 +200,7 @@ function CorrectionSheet({
                 </label>
                 <select
                   id={recordSelectId}
-                  className="border-line min-h-touch mt-1 w-full rounded-lg border bg-white px-2"
+                  className="border-line min-h-touch mt-1 w-full rounded-lg border bg-raised px-2"
                   {...register("recordId")}
                 >
                   <option value="">{floor === null ? TEXT.wholePlace : TEXT.wholeFloor}</option>
@@ -241,7 +241,7 @@ function CorrectionSheet({
                 })}
               />
               {messageError && (
-                <p id={errorId} className="text-sm text-red-700">
+                <p id={errorId} className="text-sm text-danger">
                   {messageError}
                 </p>
               )}
@@ -251,7 +251,7 @@ function CorrectionSheet({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="bg-brand min-h-touch w-full rounded-lg px-3 font-bold text-white"
+              className="bg-brand min-h-touch w-full rounded-lg px-3 font-bold text-raised"
             >
               {isSubmitting ? TEXT.sending : TEXT.submit}
             </button>

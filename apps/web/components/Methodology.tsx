@@ -48,7 +48,7 @@ const NO_OPEN_DATE_BAND = "개업일 없음";
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
     <section aria-labelledby={id} className="space-y-3">
-      <h2 id={id} className="text-lg font-bold">
+      <h2 id={id} className="text-xl font-bold">
         {title}
       </h2>
       {children}

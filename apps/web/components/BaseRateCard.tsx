@@ -54,7 +54,7 @@ function CiBar({
           style={{ left: cssPercent(lo), width: `calc(${cssPercent(hi)} - ${cssPercent(lo)})` }}
         />
         <div
-          className="bg-brand-strong absolute top-0 h-3 w-1 -translate-x-1/2 rounded"
+          className="bg-brand absolute top-0 h-3 w-1 -translate-x-1/2 rounded"
           style={{ left: cssPercent(rate) }}
         />
       </div>
@@ -101,7 +101,7 @@ function Body({ baseRate }: { baseRate: BaseRate | null }) {
   const baselineScope = baseline.scope_code !== primary.scope_code ? " (서울 기준)" : "";
   return (
     <>
-      <p className="mt-2 text-lg">
+      <p className="mt-2 text-xl">
         이 층처럼 과거 폐업이 <strong>{bucket}</strong>인 자리에 새로 연 가게는 3년 안에{" "}
         <strong className="text-2xl">{formatRate(primary.rate)}</strong>가 문을 닫았어요.
       </p>

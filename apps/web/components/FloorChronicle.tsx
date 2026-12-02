@@ -102,7 +102,7 @@ function Legend({ suspended }: { suspended: boolean }) {
       </li>
       {suspended && (
         <li className="flex items-center gap-1.5">
-          <span className={`${sample} border-brand border border-dashed bg-white`} />
+          <span className={`${sample} border-brand border border-dashed bg-raised`} />
           휴업(점선)
         </li>
       )}

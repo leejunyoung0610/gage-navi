@@ -9,7 +9,7 @@ export function BetaBanner({ module }: { module: BetaModule }) {
   return (
     <div
       role="note"
-      className="bg-beta-bg text-beta-ink sticky top-0 z-10 px-4 py-2 text-center text-sm font-medium"
+      className="bg-chip text-ink sticky top-0 z-10 px-4 py-2 text-center text-sm font-medium"
     >
       베타예요. 결과를 그대로 믿지 말고 공고 원문을 확인하세요.
     </div>

@@ -5,6 +5,7 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { VisitMeasure } from "@/components/VisitMeasure";
 import { pageRobots } from "@/lib/indexing";
+import { COLORS } from "@/lib/tokens";
 import { metadataBase } from "@/lib/share";
 
 import { Providers } from "./providers";
@@ -25,13 +26,13 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#0f766e",
+  themeColor: COLORS.brand,
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="ko">
-      <body className="text-ink flex min-h-dvh flex-col bg-white font-sans antialiased">
+      <body className="text-ink flex min-h-dvh flex-col bg-raised font-sans antialiased">
         <SiteHeader />
         <div className="flex-1">
           <Providers>{children}</Providers>

@@ -13,7 +13,7 @@ export function SiteHeader() {
       <div className="max-w-page mx-auto px-4">
         <Link
           href="/"
-          className="text-brand-strong min-h-touch inline-flex items-center text-xl font-bold"
+          className="text-brand min-h-touch inline-flex items-center text-xl font-bold"
         >
           가게내비
         </Link>
@@ -23,7 +23,7 @@ export function SiteHeader() {
               <li key={item.href}>
                 <Link
                   href={item.href}
-                  className="text-ink hover:text-brand-strong min-h-touch inline-flex items-center px-2"
+                  className="text-ink hover:text-brand-hover min-h-touch inline-flex items-center px-2"
                 >
                   {item.label}
                 </Link>
