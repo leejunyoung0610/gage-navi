@@ -15,6 +15,9 @@
   --color-muted: #525252;
   --color-line: #e5e5e5;
   --color-surface: #fafafa;
+  /* 연대기 그림 (docs/40 §4.4-2): 폐업 막대, 폐업 처리 몰린 날 표시 */
+  --color-closed: #8cc5bf;
+  --color-bulk: #b45309;
   --color-beta-bg: #fef3c7;
   --color-beta-ink: #78350f;
 

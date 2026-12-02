@@ -66,3 +66,79 @@ test("기록 없는 필지는 기준 월과 함께 안내", async ({ page }) => 
     page.getByText("이 필지에는 2026년 11월 기준 식품 업소 인허가 기록이 없어요."),
   ).toBeVisible();
 });
+
+test.describe("층 연대기 그림 390px (T-108)", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  for (const floor of ["1", "2"]) {
+    test(`${floor}층 — 그림의 연도·막대가 보이고 가로 스크롤 없음`, async ({ page }, testInfo) => {
+      await page.goto(`/place/${PNU}/${floor}`);
+      const chart = page.getByTestId("floor-chronicle");
+      await expect(chart).toBeVisible();
+      await expect(chart.getByText("지금")).toBeVisible();
+      await expect(chart.getByText("2005", { exact: true })).toBeVisible();
+      await expect(chart.locator("[data-kind]").first()).toBeVisible();
+      // 연도 글자가 그림 영역 안에 있고 서로 겹치지 않는다
+      const boxes = await chart.getByText(/^(19|20)\d\d$/).evaluateAll((els) =>
+        els.map((el) => {
+          const r = el.getBoundingClientRect();
+          return { left: r.left, right: r.right };
+        }),
+      );
+      const page390 = page.viewportSize()!.width;
+      for (const [i, box] of boxes.entries()) {
+        expect(box.left).toBeGreaterThanOrEqual(0);
+        expect(box.right).toBeLessThanOrEqual(page390);
+        if (i > 0) expect(box.left).toBeGreaterThan(boxes[i - 1]!.right);
+      }
+      await expectNoHorizontalScroll(page);
+      await chart.screenshot({ path: testInfo.outputPath(`chronicle-${floor}.png`) });
+    });
+  }
+
+  test("목록은 최근 순 5건, 기록별 정정 버튼 없음", async ({ page }) => {
+    await page.goto(`/place/${PNU}/1`);
+    const list = page.getByRole("list", { name: "층 이력" });
+    await expect(list.getByRole("listitem")).toHaveCount(5);
+    await expect(page.getByRole("button", { name: /이 기록 정정 요청/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "전체 보기(30건)" }).click();
+    await expect(list.getByRole("listitem")).toHaveCount(30);
+    await expectNoHorizontalScroll(page);
+  });
+
+  test("정정 요청은 시트에서 기록 하나를 골라 보낼 수 있다", async ({ page }) => {
+    await page.goto(`/place/${PNU}/1`);
+    await page.getByRole("button", { name: "정보가 잘못됐나요?" }).click();
+    const sheet = page.getByRole("dialog", { name: "정보 정정 요청" });
+    const select = sheet.getByLabel("어느 기록인가요?");
+    await expect(select).toHaveValue("");
+    // 목록 맨 위(최근 순)와 같은 기록이 첫 선택지다
+    const firstName = await page
+      .getByRole("list", { name: "층 이력" })
+      .getByRole("listitem")
+      .first()
+      .locator("p")
+      .first()
+      .textContent();
+    const options = await select.locator("option").allTextContents();
+    expect(options).toHaveLength(31);
+    expect(options[1]).toContain(`${firstName} · `);
+    const recordId = await select.locator("option").nth(1).getAttribute("value");
+    await select.selectOption(recordId!);
+    await sheet.getByLabel("무엇이 잘못됐나요?").fill("가상 예시: 상호가 달라요");
+    const [request] = await Promise.all([
+      page.waitForRequest(
+        (req) => req.method() === "POST" && req.url().endsWith(`/api/v1/places/${PNU}/corrections`),
+      ),
+      sheet.getByRole("button", { name: "보내기" }).click(),
+    ]);
+    expect(request.postDataJSON()).toEqual({
+      kind: "wrong_info",
+      message: "가상 예시: 상호가 달라요",
+      floor: "1",
+      record_id: Number(recordId),
+    });
+    await expect(sheet.getByRole("status")).toBeVisible();
+    await expectNoHorizontalScroll(page);
+  });
+});
