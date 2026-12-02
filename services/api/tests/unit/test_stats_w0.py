@@ -70,4 +70,5 @@ def test_compute_w0_uses_fixed_dates_and_no_sensitivity() -> None:
     assert card.data.n == 2
     assert [(b.bucket, b.n, b.events) for b in card.base_rates] == [("0", 1, 1), ("1", 1, 0)]
     assert card.sensitivity is None and card.robustness is None and card.default_setting is None
+    assert card.by_attribute is None  # 속성별 폐업률은 기본 계산에만 (T-109)
     assert {item.scope_code for item in computation.rates} == {"11"}

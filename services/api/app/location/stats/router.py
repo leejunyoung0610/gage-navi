@@ -47,10 +47,32 @@ SELECT count(*), coalesce(sum(n), 0) FROM (
 """
 
 
+# 방법론의 기록 수 계산 식 (docs/30 `record_breakdown`, T-109):
+# record_count = total − without_pnu − no_fixed_place + 둘 다 − suppressed
+_BREAKDOWN = """
+SELECT count(*),
+  count(*) FILTER (WHERE r.pnu IS NULL),
+  count(*) FILTER (WHERE r.no_fixed_place),
+  count(*) FILTER (WHERE r.pnu IS NULL AND r.no_fixed_place),
+  count(*) FILTER (WHERE r.pnu IS NOT NULL AND NOT r.no_fixed_place
+    AND EXISTS (SELECT 1 FROM record_suppression x WHERE x.record_id = r.id))
+FROM license_record r
+"""
+
+
+class RecordBreakdown(BaseModel):
+    total: int
+    without_pnu: int
+    no_fixed_place: int
+    without_pnu_and_no_fixed_place: int
+    suppressed: int
+
+
 class Coverage(BaseModel):
     record_count: int
     parcel_count: int
     data_as_of: date
+    record_breakdown: RecordBreakdown
 
 
 class ModelCardData(BaseModel):
@@ -78,8 +100,18 @@ async def _read() -> tuple[tuple[str, Any] | None, Any | None, Coverage | None]:
             coverage = None
             if as_of is not None:
                 parcels, records = (await conn.execute(text(_COVERAGE))).one()
+                total, no_pnu, no_fixed, both, hidden = (await conn.execute(text(_BREAKDOWN))).one()
                 coverage = Coverage(
-                    record_count=int(records), parcel_count=int(parcels), data_as_of=as_of
+                    record_count=int(records),
+                    parcel_count=int(parcels),
+                    data_as_of=as_of,
+                    record_breakdown=RecordBreakdown(
+                        total=int(total),
+                        without_pnu=int(no_pnu),
+                        no_fixed_place=int(no_fixed),
+                        without_pnu_and_no_fixed_place=int(both),
+                        suppressed=int(hidden),
+                    ),
                 )
     return (None if card is None else (str(card[0]), card[1])), match, coverage
 

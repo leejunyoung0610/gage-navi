@@ -3,6 +3,7 @@
 from decimal import Decimal
 
 from app.location.history.build import SCALES
+from app.location.stats.base_rate import MIN_DISPLAY_N
 from app.location.stats.card import (
     LICENSE_TYPES,
     BucketOut,
@@ -265,6 +266,47 @@ def _reference_lines(card: ModelCardPayload) -> list[str]:
     return lines
 
 
+ATTRIBUTE_AXES = (("floor_position", "층 위치"), ("area_band", "면적대"), ("open_year", "개업연도"))
+GROUP_LABELS = {
+    "basement": "지하",
+    "ground": "1층",
+    "upper": "2층 이상",
+    "other": "그 밖(옥상 등)",
+    "unknown": "면적 미상",
+    "lt10": "10평 미만",
+    "10-20": "10평 이상 20평 미만",
+    "20-30": "20평 이상 30평 미만",
+    "30-50": "30평 이상 50평 미만",
+    "50+": "50평 이상",
+}
+
+
+def _attribute_lines(card: ModelCardPayload) -> list[str]:
+    attrs = card.by_attribute
+    if attrs is None:
+        return []
+    lines = [
+        "",
+        "## 속성별 3년 내 폐업률 (기본 설정, 서울 전체, 판정 밖)",
+        "",
+        "기준율과 같은 코호트를 속성 하나씩으로 나눈 단순 비율. 다른 속성은 통제하지 않았다."
+        f" 면적대 경계는 계산 전에 정했다(docs/10 §7.3). 화면은 n < {MIN_DISPLAY_N}인 그룹을"
+        " 숨긴다. 개업연도의 마지막 해는 코호트 마지막 개업일"
+        f"({card.data.cohort_to.isoformat()})까지만 들어 있다.",
+        "",
+        "| 축 | 그룹 | n | 3년 내 폐업 | 비율 | Wilson 95% |",
+        "|---|---|---|---|---|---|",
+    ]
+    for key, label in ATTRIBUTE_AXES:
+        for group in getattr(attrs, key):
+            lines.append(
+                f"| {label} | {GROUP_LABELS.get(group.group, group.group)} | {group.n:,} |"
+                f" {group.events:,} | {_pct(group.rate)} |"
+                f" {_pct(group.ci[0])}~{_pct(group.ci[1])} |"
+            )
+    return lines
+
+
 def render(card: ModelCardPayload, method_version: str, saved: bool) -> str:
     data = card.data
     lines = [
@@ -369,6 +411,7 @@ def render(card: ModelCardPayload, method_version: str, saved: bool) -> str:
         ]
 
     lines += _floor_scale_lines(card)
+    lines += _attribute_lines(card)
     lines += _reference_lines(card)
     lines += _limit_lines(card)
 
