@@ -71,6 +71,19 @@ describe("FloorChronicle", () => {
     expect(screen.getAllByTestId("chronicle-gap")).toHaveLength(2);
   });
 
+  it("휴업 기록이 없으면 범례·요약 문장에서 휴업을 뺀다 (원천 영업상태는 영업·폐업뿐)", () => {
+    const { container } = render(
+      <FloorChronicle
+        history={[rec({}), rec({ opened_on: "2018-01-01", closed_on: null, status: "open" })]}
+        dataAsOf={AS_OF}
+      />,
+    );
+    expect(container.textContent).not.toContain("휴업");
+    expect(screen.getByRole("img").getAttribute("aria-label")).toBe(
+      "기록 2건의 영업 기간 그림이에요. 영업 중 1건, 폐업 1건, 폐업 처리 몰린 날 0일.",
+    );
+  });
+
   it("줄이 많아 얇으면 화살표·끝 선 대신 폐업 막대를 더 얇게", () => {
     // 모두 겹치는 기록 40건 → 40줄
     const history = Array.from({ length: 40 }, (_, i) =>

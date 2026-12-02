@@ -82,7 +82,8 @@ function Bars({
   );
 }
 
-function Legend() {
+/** 휴업 항목은 휴업 기록이 있을 때만 — 원천 데이터의 영업상태는 영업·폐업 두 값뿐이다(data/README) */
+function Legend({ suspended }: { suspended: boolean }) {
   const sample = "relative inline-block h-3 w-6 shrink-0 rounded-sm";
   return (
     <ul aria-hidden="true" className="text-muted mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -99,10 +100,12 @@ function Legend() {
         <span className={`${sample} bg-closed border-ink border-r-2`} />
         폐업(끝 선)
       </li>
-      <li className="flex items-center gap-1.5">
-        <span className={`${sample} border-brand border border-dashed bg-white`} />
-        휴업(점선)
-      </li>
+      {suspended && (
+        <li className="flex items-center gap-1.5">
+          <span className={`${sample} border-brand border border-dashed bg-white`} />
+          휴업(점선)
+        </li>
+      )}
       <li className="flex items-center gap-1.5">
         <span className="text-bulk text-xs">▼</span>
         폐업 처리 몰린 날
@@ -127,7 +130,8 @@ export function FloorChronicle({
   const plotHeight = chart.laneCount * (height + gap) - gap;
   const summary =
     `기록 ${formatCount(chart.bars.length)}건의 영업 기간 그림이에요. ` +
-    `영업 중 ${formatCount(chart.counts.open)}건, 휴업 ${formatCount(chart.counts.suspended)}건, ` +
+    `영업 중 ${formatCount(chart.counts.open)}건, ` +
+    (chart.counts.suspended > 0 ? `휴업 ${formatCount(chart.counts.suspended)}건, ` : "") +
     `폐업 ${formatCount(chart.counts.closed)}건, 폐업 처리 몰린 날 ${formatCount(chart.bulkDays.length)}일.`;
   return (
     <section aria-labelledby="chronicle-title">
@@ -213,7 +217,7 @@ export function FloorChronicle({
           <span className="text-ink absolute top-0 right-1 text-xs">지금</span>
         </div>
       </div>
-      <Legend />
+      <Legend suspended={chart.counts.suspended > 0} />
       {chart.undated > 0 && (
         <p className="text-muted mt-1 text-sm">
           날짜를 알 수 없는 기록 {formatCount(chart.undated)}건은 그림에 없어요.
