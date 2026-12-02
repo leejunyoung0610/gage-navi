@@ -138,6 +138,13 @@ const CARD: ModelCard = {
       { group: "2027", n: 199, events: 99, rate: "0.4975", ci: ["0.4288", "0.5662"] },
       { group: "2028", n: 808, events: 408, rate: "0.5050", ci: ["0.4705", "0.5394"] },
     ],
+    area_unknown: {
+      n: 311,
+      area_null: 222,
+      area_zero_or_less: 89,
+      closed_within_30_days: 173,
+      closed_within_30_days_share: "0.5563",
+    },
   },
 };
 CARD.by_floor_scale!.large.buckets[4]!.n = 15000; // 대형의 4회 이상 15,000 / 20,000 = 75.0%
@@ -355,7 +362,7 @@ describe("방법론 페이지 (docs/40 §4.9)", () => {
       within(area)
         .getAllByRole("listitem")
         .map((li) => li.firstChild?.textContent),
-    ).toEqual(["면적 미상", "10평 미만", "10평 이상 20평 미만", "50평 이상"]);
+    ).toEqual(["10평 미만", "10평 이상 20평 미만", "50평 이상"]);
     const year = within(results).getByRole("list", { name: "개업연도별 3년 내 폐업률 차트" });
     expect(
       within(year)
@@ -373,6 +380,34 @@ describe("방법론 페이지 (docs/40 §4.9)", () => {
     expect(table.textContent).not.toContain("2027");
     expect(table.textContent).toContain("64.6%");
     expect(results.querySelector("[data-mark='bar']")).toBeNull();
+  });
+
+  it("면적 미상은 차트에서 빠지고 표에 설명과 함께 남아요 (결과를 본 뒤 결정 2026-12-02)", () => {
+    render(<Methodology data={DATA} />);
+    const results = section("결과");
+    const area = within(results).getByRole("list", { name: "면적대별 3년 내 폐업률 차트" });
+    expect(area.textContent).not.toContain("면적 미상");
+    const table = within(results).getByRole("table", { name: "속성별 3년 내 폐업률 (서울 전체)" });
+    expect(table.textContent).toContain("면적 미상");
+    expect(table.textContent).toContain("64.6%");
+    expect(results.textContent).toContain(
+      "면적 미상은 원본에 면적이 비었거나(222건) 0으로 적힌(89건) 기록이에요. 그중 55.6%가 문을 연 지 30일 안에 폐업해서, 면적대와 같은 줄에 놓고 비교하지 않았어요",
+    );
+  });
+
+  it("한계: 면적 미상 기록도 기준율에 들어 있다는 한 줄을 응답에서 만들어요", () => {
+    render(<Methodology data={DATA} />);
+    expect(section("한계").textContent).toContain(
+      "면적이 원본에 비었거나 0인 기록 311건(그중 55.6%가 30일 안에 폐업)도 과거 폐업 횟수별 기준율에 들어 있어요. 문을 연 지 얼마 안 돼 닫은 기록도 과거 폐업 횟수에 한 번으로 세요.",
+    );
+    cleanup();
+    const attrs = CARD.by_attribute!;
+    render(
+      <Methodology
+        data={{ ...DATA, model_card: { ...CARD, by_attribute: { ...attrs, area_unknown: null } } }}
+      />,
+    );
+    expect(section("한계").textContent).not.toContain("면적이 원본에 비었거나");
   });
 
   it("속성별 값이 없는 옛 카드면 그 차트만 빠져요", () => {

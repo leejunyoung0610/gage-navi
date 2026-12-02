@@ -256,6 +256,13 @@ const modelCard = {
       { group: "2005", n: 800, events: 250, rate: "0.3125", ci: ["0.2814", "0.3454"] },
       { group: "2023", n: 900, events: 400, rate: "0.4444", ci: ["0.4123", "0.4771"] },
     ],
+    area_unknown: {
+      n: 300,
+      area_null: 200,
+      area_zero_or_less: 100,
+      closed_within_30_days: 120,
+      closed_within_30_days_share: "0.4000",
+    },
   },
 };
 const searchMatch = {
