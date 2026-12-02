@@ -6,6 +6,8 @@
 
 면적 미상 그룹 조사(T-109, 2026-12-02): `area_unknown.py` → `area_unknown.out.txt`. 기준율 코호트의 면적 미상 그룹을 원본 값 종류·급증일·개업연도·영업 기간·인허가 종류로 나눈 집계만 낸다(상호·주소 없음). 원본 CSV가 아니라 파이프라인이 채운 로컬 DB를 읽는다. docs/10 §7.3 "면적 미상 그룹" 결정의 근거
 
+짧은 기록 민감도 분석(T-126, 2026-12-02) — **사후 민감도 분석, 공식 수치 아님**(30일 기준은 T-109 결과를 본 뒤 골랐다): `short_records.py` → `short_records.out.txt`, 보고서 `reports/short_records.md`. 개업 후 30·90·180일 안에 폐업한 기록의 수·비율·몰린 정도와, 그 폐업을 과거 폐업 횟수에서 빼거나(S1) 코호트에서도 뺀(S2) 기준율을 집계만 낸다(상호·주소 없음). 짧은 기록을 비우면 S1·S2가 `reports/base_rates.md`와 같은지 스스로 검사한다. 실행(저장소 루트에서): `cd services/api && PYTHONPATH=. uv run --env-file ../../.env python ../../analysis/short_records.py > ../../analysis/short_records.out.txt`
+
 ## 1. 데이터
 
 - 행정안전부 식품_일반음식점 (서울특별시 파일), 2026-10-08 다운로드
