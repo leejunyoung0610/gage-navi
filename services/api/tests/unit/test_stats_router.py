@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from app.address.search_match import MATCH, NO_RESULT, SEED, Outcome, summarize
 from app.location.stats import router as stats_router
 from app.location.stats.card import compute
-from app.location.stats.router import Coverage
+from app.location.stats.router import Coverage, RecordBreakdown
 from app.main import app
 from tests.unit.test_search_match import RECORD
 from tests.unit.test_stats_model import AS_OF, SIGUNGU, synthetic
@@ -97,6 +97,22 @@ def test_db_error_is_503(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_returns_coverage(monkeypatch: pytest.MonkeyPatch) -> None:
     """홈의 데이터 규모 (docs/30 `coverage`, T-107). 값은 가상 예시."""
-    coverage = Coverage(record_count=12, parcel_count=3, data_as_of=date(2026, 10, 7))
+    breakdown = RecordBreakdown(
+        total=16, without_pnu=2, no_fixed_place=2, without_pnu_and_no_fixed_place=1, suppressed=1
+    )
+    coverage = Coverage(
+        record_count=12, parcel_count=3, data_as_of=date(2026, 10, 7), record_breakdown=breakdown
+    )
     data = _client(monkeypatch, None, None, coverage).get(URL).json()["data"]
-    assert data["coverage"] == {"record_count": 12, "parcel_count": 3, "data_as_of": "2026-10-07"}
+    assert data["coverage"] == {
+        "record_count": 12,
+        "parcel_count": 3,
+        "data_as_of": "2026-10-07",
+        "record_breakdown": {
+            "total": 16,
+            "without_pnu": 2,
+            "no_fixed_place": 2,
+            "without_pnu_and_no_fixed_place": 1,
+            "suppressed": 1,
+        },
+    }

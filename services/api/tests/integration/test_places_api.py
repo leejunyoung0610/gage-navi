@@ -451,17 +451,39 @@ def test_stats_coverage_counts_visible_records(
             "biz_category, status, status_raw, parse_version) VALUES "
             "(99, 'general_restaurant', 'Z9', '3040000', '가상업소 Z9', '한식', "
             "'open', 'open', 'v')",
+            # 필지도 고정 자리도 없는 기록 (가상 예시) — 계산 식의 "둘 다"
+            "INSERT INTO license_record (id, license_type, mgmt_no, jurisdiction_code, name, "
+            "biz_category, status, status_raw, no_fixed_place, parse_version) VALUES "
+            "(98, 'general_restaurant', 'Z8', '3040000', '가상업소 Z8', '한식', "
+            "'open', 'open', true, 'v')",
         ],
     )
     coverage = api.get("/api/v1/stats/model-card").json()["data"]["coverage"]
-    # 시드 17건 + 99 = 18건 − 필지 없음(99) − 고정된 자리 없음(15, 54) − 숨김(14, 53)
-    # = 13건, 필지 2곳
+    # 시드 17건 + 98·99 = 19건 − 필지 없음(98, 99) − 고정된 자리 없음(15, 54, 98)
+    # + 둘 다(98) − 숨김(14, 53) = 13건, 필지 2곳 (docs/30 `record_breakdown`)
+    breakdown = coverage.pop("record_breakdown")
     assert coverage == {"record_count": 13, "parcel_count": 2, "data_as_of": AS_OF}
+    assert breakdown == {
+        "total": 19,
+        "without_pnu": 2,
+        "no_fixed_place": 3,
+        "without_pnu_and_no_fixed_place": 1,
+        "suppressed": 2,
+    }
+    assert (
+        breakdown["total"]
+        - breakdown["without_pnu"]
+        - breakdown["no_fixed_place"]
+        + breakdown["without_pnu_and_no_fixed_place"]
+        - breakdown["suppressed"]
+        == coverage["record_count"]
+    )
     _run(
         migrated_db_url, ["INSERT INTO record_suppression (record_id, reason) VALUES (61, '가상')"]
     )
     coverage = api.get("/api/v1/stats/model-card").json()["data"]["coverage"]
     # 숨김으로 기록이 하나도 남지 않은 필지는 빠진다
+    assert coverage.pop("record_breakdown")["suppressed"] == 3
     assert coverage == {"record_count": 12, "parcel_count": 1, "data_as_of": AS_OF}
 
 

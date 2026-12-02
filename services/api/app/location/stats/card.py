@@ -6,8 +6,10 @@
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
+from fractions import Fraction
 from typing import Literal
 
+import numpy as np
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -21,6 +23,7 @@ from app.location.stats.base_rate import (
     censored_rates,
     cohort_to,
     separated,
+    wilson_ci,
 )
 from app.location.stats.floor_scale import (
     RECORD_COUNT_RANGES,
@@ -50,6 +53,12 @@ LICENSE_TYPES = ("general_restaurant", "rest_restaurant", "bakery")
 _RATE = Decimal("0.0001")  # base_rate.rate와 같은 자릿수 (docs/04)
 
 Bucket = Literal["0", "1", "2", "3", "4+"]
+
+# 속성별 3년 내 폐업률 (docs/10 §7.3 `by_attribute`, T-109). 경계는 계산 전에 정했다
+FLOOR_POSITIONS = ("basement", "ground", "upper", "other")
+PYEONG_M2 = Fraction(400, 121)  # 1평
+AREA_BANDS = ("unknown", "lt10", "10-20", "20-30", "30-50", "50+")
+_AREA_EDGES_PYEONG = (10, 20, 30, 50)  # lt10 | 10-20 | 20-30 | 30-50 | 50+
 
 
 def quantize(value: Decimal) -> Decimal:
@@ -235,6 +244,22 @@ class OpenNeighborOut(_Model):
     without_open_neighbor: SettingResult  # 그 기록을 뺀 단독
 
 
+class GroupRateOut(_Model):
+    group: str
+    n: int
+    events: int
+    rate: Decimal
+    ci: tuple[Decimal, Decimal]
+
+
+class AttributeOut(_Model):
+    """속성별 3년 내 폐업률. 판정 밖 참고 — 방법론 페이지만 쓴다 (docs/10 §7.3)."""
+
+    floor_position: list[GroupRateOut]
+    area_band: list[GroupRateOut]
+    open_year: list[GroupRateOut]
+
+
 class ModelCardPayload(_Model):
     """`model_card.payload`. W0 재현 모드에는 설정·민감도·판정이 없다."""
 
@@ -250,6 +275,7 @@ class ModelCardPayload(_Model):
     by_floor_scale_full_history: FloorScaleOut | None  # 비교용. 판정·화면에 쓰지 않는다
     floor_record_count: FloorRecordCountOut | None
     single_with_open_neighbor: OpenNeighborOut | None  # 사후 참고
+    by_attribute: AttributeOut | None = None  # T-109 전 카드에는 없다
 
 
 @dataclass(frozen=True)
@@ -462,6 +488,60 @@ def _floor_record_count(cohort: pd.DataFrame, count: "pd.Series[int]") -> FloorR
     return FloorRecordCountOut(four_plus=rows)
 
 
+def floor_position(floor: "pd.Series[str]") -> "pd.Series[str]":
+    """층키 → 지하(`B{n}`)·1층·2층 이상(숫자 2 이상)·그 밖(`RF` 등)."""
+    text_floor = floor.astype(str)
+    number = pd.to_numeric(text_floor.where(text_floor.str.fullmatch(r"\d+")), errors="coerce")
+    result = pd.Series("other", index=floor.index, dtype="object")
+    result[text_floor.str.fullmatch(r"B\d+")] = "basement"
+    result[number == 1] = "ground"
+    result[number >= 2] = "upper"  # noqa: PLR2004 — 정의의 "2층 이상"
+    return result
+
+
+def area_band(area_m2: "pd.Series[float]") -> "pd.Series[str]":
+    """면적(㎡) → 면적대. 평 = ㎡ × 121/400, 경계는 위 구간(이상)에 넣는다. 없음·0 이하는 미상."""
+    edges = [float(PYEONG_M2 * edge) for edge in _AREA_EDGES_PYEONG]
+    positive = area_m2.notna() & (area_m2 > 0)
+    index = np.searchsorted(edges, area_m2[positive].to_numpy(dtype="float64"), side="right")
+    result = pd.Series("unknown", index=area_m2.index, dtype="object")
+    result[positive] = np.array(AREA_BANDS[1:], dtype="object")[index]
+    return result
+
+
+def _group_rates(
+    cohort: pd.DataFrame, groups: "pd.Series[str]", order: list[str]
+) -> list[GroupRateOut]:
+    grouped = cohort["event"].astype(int).groupby(groups)
+    sizes, sums = grouped.size(), grouped.sum()
+    rows = []
+    for name in order:
+        if name not in sizes.index:
+            continue
+        n, events = int(sizes[name]), int(sums[name])
+        low, high = wilson_ci(events, n)
+        rows.append(
+            GroupRateOut(
+                group=name,
+                n=n,
+                events=events,
+                rate=quantize(Decimal(events) / Decimal(n)),
+                ci=(quantize(low), quantize(high)),
+            )
+        )
+    return rows
+
+
+def by_attribute(cohort: pd.DataFrame) -> AttributeOut:
+    """기본 설정 코호트를 속성 하나씩으로 나눈 3년 내 폐업률 (서울 전체, 다른 속성 통제 없음)."""
+    years = cohort["opened_on"].dt.year.astype(int).astype(str)
+    return AttributeOut(
+        floor_position=_group_rates(cohort, floor_position(cohort["floor"]), list(FLOOR_POSITIONS)),
+        area_band=_group_rates(cohort, area_band(cohort["area_m2"]), list(AREA_BANDS)),
+        open_year=_group_rates(cohort, years, sorted(years.unique())),
+    )
+
+
 def compute(records: pd.DataFrame, as_of: date, sigungu_labels: dict[str, str]) -> Computation:
     """method_version `2026.10.1`: 기본 설정의 기준율·모형과 민감도 설정들, 판정."""
     last_opened = cohort_to(as_of)
@@ -543,6 +623,7 @@ def compute(records: pd.DataFrame, as_of: date, sigungu_labels: dict[str, str]) 
         single_with_open_neighbor=_single_with_open_neighbor(
             cohort, scale, has_open_neighbor(records, as_of)
         ),
+        by_attribute=by_attribute(cohort),
     )
     return Computation(METHOD_VERSION, FOOD3, SINCE, last_opened, card, rates)
 
@@ -572,6 +653,7 @@ def compute_w0(general_records: pd.DataFrame) -> Computation:
         by_floor_scale_full_history=None,
         floor_record_count=None,
         single_with_open_neighbor=None,
+        by_attribute=None,
     )
     return Computation(
         w0.METHOD_VERSION,

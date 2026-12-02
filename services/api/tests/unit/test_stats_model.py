@@ -7,13 +7,17 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from app.location.stats.base_rate import Setting, build_cohort, cohort_to
+from app.location.stats.base_rate import Setting, build_cohort, cohort_to, wilson_ci
 from app.location.stats.card import (
+    AREA_BANDS,
     VARIANTS,
     ModelCardPayload,
     SettingResult,
+    area_band,
     compute,
+    floor_position,
     judge,
+    quantize,
     setting_result,
 )
 from app.location.stats.floor_scale import record_count_range
@@ -174,7 +178,7 @@ def test_compute_payload_matches_documented_structure(strong: pd.DataFrame) -> N
     assert set(payload) == {
         "data", "default_setting", "base_rates", "logit", "by_sigungu", "out_of_time",
         "sensitivity", "robustness", "by_floor_scale", "by_floor_scale_full_history",
-        "floor_record_count", "single_with_open_neighbor",
+        "floor_record_count", "single_with_open_neighbor", "by_attribute",
     }  # fmt: skip
     assert set(payload["sensitivity"]) == {
         "bulk_exclusion", "convenience_store", "exclude_stale", "floor_unknown", "bulk_as_censored",
@@ -378,3 +382,61 @@ def test_single_with_open_neighbor_is_a_post_hoc_reference(strong: pd.DataFrame)
     assert sum(rate.n for rate in seoul_single) == reference.single_n
     report = render(card, "2026.10.1", saved=True)
     assert "사후 참고(판정 불변)" in report and "그 기록을 뺀 단독 (사후 참고)" in report
+
+
+def test_floor_position_groups() -> None:
+    """docs/10 §7.3 `by_attribute.floor_position`: 지하·1층·2층 이상·그 밖."""
+    floors = pd.Series(["B1", "B3", "1", "2", "10", "RF"])
+    assert floor_position(floors).tolist() == [
+        "basement", "basement", "ground", "upper", "upper", "other",
+    ]  # fmt: skip
+
+
+def test_area_band_boundaries_are_pyeong() -> None:
+    """면적대 경계는 10·20·30·50평(1평 = 400/121㎡), 경계는 위 구간에 넣는다. 미상 = 없음·0 이하."""
+    areas = pd.Series(
+        [None, 0.0, -1.0, 33.05, 33.06, 66.11, 66.12, 99.17, 99.18, 165.28, 165.29, 900.0],
+        dtype="float64",
+    )
+    assert area_band(areas).tolist() == [
+        "unknown", "unknown", "unknown", "lt10", "10-20", "10-20", "20-30", "20-30", "30-50",
+        "30-50", "50+", "50+",
+    ]  # fmt: skip
+
+
+def test_by_attribute_splits_the_base_rate_cohort(strong: pd.DataFrame) -> None:
+    """축마다 그룹 n의 합 = 코호트 n, 비율·구간은 버킷 기준율과 같은 계산 (T-109)."""
+    records = strong.copy()
+    records.loc[records.index[::7], "area_m2"] = None  # 면적 미상 (가상 예시)
+    card = compute(records, AS_OF, SIGUNGU).card
+    attrs = card.by_attribute
+    assert attrs is not None
+    cohort = build_cohort(records, Setting(), cohort_to(AS_OF))
+    assert card.data.n == len(cohort)
+    for axis in (attrs.floor_position, attrs.area_band, attrs.open_year):
+        assert sum(group.n for group in axis) == card.data.n
+        assert sum(group.events for group in axis) == int(cohort["event"].sum())
+        for group in axis:
+            low, high = wilson_ci(group.events, group.n)
+            assert group.ci == (quantize(low), quantize(high))
+            assert group.rate == quantize(Decimal(group.events) / Decimal(group.n))
+    assert [g.group for g in attrs.floor_position] == ["basement", "ground", "upper"]
+    assert [g.group for g in attrs.area_band][0] == "unknown"
+    assert [g.group for g in attrs.area_band] == [
+        name for name in AREA_BANDS if name in {g.group for g in attrs.area_band}
+    ]
+    years = [int(g.group) for g in attrs.open_year]
+    assert years == sorted(years) and years[0] == 2005 and years[-1] <= 2023
+    # 1층만 따로 센 값과 같다
+    ground = cohort[cohort["floor"] == "1"]
+    assert attrs.floor_position[1].n == len(ground)
+    assert attrs.floor_position[1].events == int(ground["event"].sum())
+
+
+def test_by_attribute_is_in_the_report(strong: pd.DataFrame) -> None:
+    card = compute(strong, AS_OF, SIGUNGU).card
+    report = render(card, "2026.10.1", saved=True)
+    assert "## 속성별 3년 내 폐업률 (기본 설정, 서울 전체, 판정 밖)" in report
+    assert "| 층 위치 | 1층 |" in report
+    assert "| 면적대 | 10평 이상 20평 미만 |" in report
+    assert "| 개업연도 | 2005 |" in report
