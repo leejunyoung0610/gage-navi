@@ -221,6 +221,7 @@
  "meta": {"request_id": "01J…"}}
 ```
 - `model_card`: 최신 `model_card.payload`(docs/10 §7.3 형식 그대로). 고르는 카드는 `places/{pnu}/floors/{floor}`의 `base_rate`와 같다(`method_version='w0'`이 아닌 카드 중 `id` 최대). 없으면 `model_card`·`method_version`이 `null`
+  - `by_attribute`(T-109): 속성별 3년 내 폐업률(docs/10 §7.3). T-109 전 카드에는 없다(`null`). `by_attribute.area_unknown` = 면적 미상 그룹 설명용 `{n, area_null, area_zero_or_less, closed_within_30_days, closed_within_30_days_share}`(2026-12-02, 결과를 본 뒤 더함). `share`는 소수 4자리 문자열
 - `search_match`: 최신 `search_match_result.payload`(`id` 최대, docs/04). 없으면 `null`. 정의는 docs/50 §7
   - `judged` = 판정용 일치(대표 지번이 같거나 관련지번에 있다), `reference` = 참고용 일치(대표 지번만). `rate`·`ci`(Wilson 95%)는 소수 4자리 문자열
   - `related_only` = 관련지번으로만 일치한 건(`judged.matched − reference.matched`)
