@@ -440,3 +440,30 @@ def test_by_attribute_is_in_the_report(strong: pd.DataFrame) -> None:
     assert "| 층 위치 | 1층 |" in report
     assert "| 면적대 | 10평 이상 20평 미만 |" in report
     assert "| 개업연도 | 2005 |" in report
+
+
+def test_area_unknown_detail_explains_the_unknown_group(strong: pd.DataFrame) -> None:
+    """면적 미상 설명 항목 (docs/10 §7.3 `by_attribute.area_unknown`, 결과를 본 뒤 더함)."""
+    records = strong.copy()
+    records.loc[records.index[::7], "area_m2"] = None  # 가상 예시
+    records.loc[records.index[3::11], "area_m2"] = Decimal(0)
+    card = compute(records, AS_OF, SIGUNGU).card
+    assert card.by_attribute is not None
+    detail = card.by_attribute.area_unknown
+    assert detail is not None
+    cohort = build_cohort(records, Setting(), cohort_to(AS_OF))
+    unknown = cohort[cohort["area_m2"].isna() | (cohort["area_m2"] <= 0)]
+    group = next(g for g in card.by_attribute.area_band if g.group == "unknown")
+    assert detail.n == group.n == len(unknown)
+    assert detail.area_null == int(unknown["area_m2"].isna().sum()) > 0
+    assert detail.area_zero_or_less == detail.n - detail.area_null > 0
+    short = int((unknown["event"] & (unknown["tenure_days"] <= 30)).sum())
+    assert detail.closed_within_30_days == short
+    assert detail.closed_within_30_days_share == quantize(Decimal(short) / Decimal(detail.n))
+    report = render(card, "2026.10.1", saved=True)
+    assert f"면적 미상 {detail.n:,}건" in report
+
+
+def test_area_unknown_detail_is_null_without_unknown_records(strong: pd.DataFrame) -> None:
+    card = compute(strong, AS_OF, SIGUNGU).card
+    assert card.by_attribute is not None and card.by_attribute.area_unknown is None
