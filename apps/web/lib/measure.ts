@@ -100,7 +100,10 @@ export function canMeasure(
   return storage !== null && !isMeasureOff(storage) && !isLikelyBot(nav);
 }
 
-/** 이벤트 하나를 보낸다. 2xx는 `sent`, 422(날짜 범위 밖 — 다시 보내도 같다)는 `rejected` */
+/**
+ * 이벤트 하나를 보낸다. 2xx는 `sent`, 422(날짜 범위 밖)는 `rejected`.
+ * `keepalive`: 보낸 직후 페이지를 떠나도 요청이 끊기지 않게 한다(T-118)
+ */
 export async function sendMeasureEvent(event: MeasureEvent, date: string): Promise<SendResult> {
   const body: components["schemas"]["MeasureEventIn"] = { event, date };
   try {
@@ -111,6 +114,7 @@ export async function sendMeasureEvent(event: MeasureEvent, date: string): Promi
       cache: "no-store",
       credentials: "omit",
       referrerPolicy: "no-referrer", // 보던 페이지 주소를 보내지 않는다
+      keepalive: true,
     });
     if (response.ok) return "sent";
     return response.status === 422 ? "rejected" : "failed";
@@ -136,8 +140,10 @@ function browserDeps(): MeasureDeps {
 }
 
 /**
- * 첫 방문·7일 안 재방문 이벤트를 각각 브라우저당 한 번만 보낸다 (docs/40 §10).
- * 보내지 못하면(2xx·422 외) 표시를 남기지 않아 다음 방문 때 다시 보낸다.
+ * 첫 방문·7일 안 재방문 이벤트를 각각 브라우저당 한 번만 보낸다 (docs/40 §10, T-118).
+ * 보내기 **직전에** "보냈음"을 먼저 표시하고, 전송이 실패해도 다시 보내지 않는다.
+ * 응답 전에 페이지를 떠나도 서버는 이미 세었을 수 있어서, 다시 보내면 한 사람이 2로 세진다.
+ * 표시를 저장하지 못하면 보내지 않는다(매번 다시 세지지 않게).
  */
 export async function runVisitMeasure(deps: MeasureDeps): Promise<void> {
   const { storage, nav, now, send } = deps;
@@ -150,17 +156,13 @@ export async function runVisitMeasure(deps: MeasureDeps): Promise<void> {
     first = today;
   }
   if (read(storage, MEASURE_KEYS.firstSent) !== FLAG) {
-    if ((await send("first_visit", first)) !== "failed") {
-      write(storage, MEASURE_KEYS.firstSent, FLAG);
-    }
+    if (write(storage, MEASURE_KEYS.firstSent, FLAG)) await send("first_visit", first);
     return;
   }
   if (read(storage, MEASURE_KEYS.revisitSent) === FLAG) return;
   const days = daysBetween(first, today);
   if (days < 1 || days > REVISIT_WINDOW_DAYS) return;
-  if ((await send("revisit_7d", first)) !== "failed") {
-    write(storage, MEASURE_KEYS.revisitSent, FLAG);
-  }
+  if (write(storage, MEASURE_KEYS.revisitSent, FLAG)) await send("revisit_7d", first);
 }
 
 let started: Promise<void> | null = null;

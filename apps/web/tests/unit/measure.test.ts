@@ -120,14 +120,46 @@ describe("runVisitMeasure", () => {
     expect(day8.sent).toEqual([]);
   });
 
-  it("보내지 못하면 표시를 남기지 않고 다음 방문 때 다시 보낸다", async () => {
+  it("보내기 전에 표시를 먼저 남긴다 (T-118)", async () => {
     const storage = memoryStorage();
-    const failed = deps(storage, "2026-11-01", "failed");
-    await runVisitMeasure(failed.value);
-    expect(storage.data.has(MEASURE_KEYS.firstSent)).toBe(false);
-    const retry = deps(storage, "2026-11-01");
-    await runVisitMeasure(retry.value);
-    expect(retry.sent).toEqual([["first_visit", "2026-11-01"]]);
+    const flagAtSend: (string | undefined)[] = [];
+    const value: MeasureDeps = {
+      ...deps(storage, "2026-11-01").value,
+      send: async () => {
+        flagAtSend.push(storage.data.get(MEASURE_KEYS.firstSent));
+        return "sent";
+      },
+    };
+    await runVisitMeasure(value);
+    expect(flagAtSend).toEqual(["1"]);
+  });
+
+  it("보내지 못해도 다음 방문 때 다시 보내지 않는다 (첫 방문·재방문, T-118)", async () => {
+    const storage = memoryStorage();
+    await runVisitMeasure(deps(storage, "2026-11-01", "failed").value);
+    expect(storage.data.get(MEASURE_KEYS.firstSent)).toBe("1");
+    const sameDay = deps(storage, "2026-11-01");
+    await runVisitMeasure(sameDay.value);
+    expect(sameDay.sent).toEqual([]);
+
+    await runVisitMeasure(deps(storage, "2026-11-03", "failed").value);
+    expect(storage.data.get(MEASURE_KEYS.revisitSent)).toBe("1");
+    const later = deps(storage, "2026-11-04");
+    await runVisitMeasure(later.value);
+    expect(later.sent).toEqual([]);
+  });
+
+  it("표시를 저장하지 못하면 보내지 않는다 (매번 다시 세지지 않게)", async () => {
+    const storage = memoryStorage();
+    const noFlag: StorageLike = {
+      ...storage,
+      setItem: (key, value) => {
+        if (key !== MEASURE_KEYS.firstSent) storage.setItem(key, value);
+      },
+    };
+    const run = deps(noFlag, "2026-11-01");
+    await runVisitMeasure(run.value);
+    expect(run.sent).toEqual([]);
   });
 
   it("422(날짜 범위 밖)는 다시 보내지 않는다", async () => {
@@ -215,6 +247,7 @@ describe("sendMeasureEvent", () => {
       headers: { "Content-Type": "application/json" },
       credentials: "omit",
       referrerPolicy: "no-referrer",
+      keepalive: true, // 페이지를 떠나도 요청이 끊기지 않게 (T-118)
     });
     expect(JSON.parse(init.body as string)).toEqual({ event: "first_visit", date: "2026-11-01" });
   });

@@ -26,6 +26,8 @@ function recordRequests(page: Page): Request[] {
  * 그것을 쓸 수 없다. 이벤트는 페이지를 연 직후·클릭 직후에 나가므로 1초면 충분하다
  */
 const QUIET_MS = 1000;
+/** 첫 이벤트 응답을 늦추는 시간 — 그 사이에 다음 페이지로 간다 */
+const RESPONSE_DELAY_MS = 1500;
 
 const measureEvents = (requests: Request[]) =>
   requests
@@ -67,16 +69,26 @@ test.describe("사람 브라우저로 바꾼 경우 (테스트 쪽에서만)", (
     });
   });
 
-  test("첫 방문은 한 번만, 예/아니오는 날짜만 담아 가상 API로 보낸다", async ({ page }) => {
+  test("첫 방문은 한 번만(응답을 기다리지 않고 떠나도), 예/아니오는 날짜만 담아 가상 API로 보낸다", async ({
+    page,
+  }) => {
     const requests = recordRequests(page);
-    // 홈의 첫 방문 전송이 끝난 뒤 넘어간다. 전송 중에 페이지를 떠나면 요청이 끊기고, 설계대로
-    // 다음 페이지에서 다시 보내므로(docs/40 §10) 이벤트가 하나 더 생긴다 — 홈이 요청 때 렌더로
-    // 바뀐 뒤(T-107) 이 경합이 드러났다
-    const firstVisitSent = page.waitForResponse(
-      (r) => r.url() === EVENTS_URL && r.request().method() === "POST",
+    // 홈이 첫 방문을 보내기 시작하면 응답을 기다리지 않고 바로 떠난다. "보냈음"을 보내기 전에
+    // 표시하므로 다음 페이지가 다시 보내지 않는다(T-118, docs/40 §10)
+    // 응답이 늦게 오게 해 응답 전에 떠나는 경우를 매번 만든다
+    let delayed = false;
+    await page.route(EVENTS_URL, async (route) => {
+      if (route.request().method() === "POST" && !delayed) {
+        delayed = true;
+        await new Promise((resolve) => setTimeout(resolve, RESPONSE_DELAY_MS));
+      }
+      await route.continue().catch(() => undefined); // 떠난 뒤라 이미 끊겼을 수 있다
+    });
+    const firstVisitStarted = page.waitForRequest(
+      (r) => r.url() === EVENTS_URL && r.method() === "POST",
     );
     await page.goto("/");
-    await firstVisitSent;
+    await firstVisitStarted;
     await page.goto(`/place/${PNU}/1`);
     await expect(page.getByRole("heading", { name: "계약 판단에 도움이 됐나요?" })).toBeVisible();
     await page.getByRole("button", { name: "예" }).click();
