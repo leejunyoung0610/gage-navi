@@ -368,7 +368,9 @@ bulk(j, d) = c(j, d) >= 30 AND c(j, d) >= 10 * m(j)
   "by_floor_scale": {"single": {}, "small": {}, "large": {}},
   "by_floor_scale_full_history": {"single": {}, "small": {}, "large": {}},
   "floor_record_count": {"four_plus": []},
-  "single_with_open_neighbor": {}
+  "single_with_open_neighbor": {},
+  "by_attribute": {"floor_position": [{"group": "ground", "n": 0, "events": 0, "rate": "0.0000", "ci": ["0.0000", "0.0000"]}],
+                   "area_band": [], "open_year": []}
 }
 ```
 (값은 W0 일반음식점 결과 예시. 실제 값은 식품 3종으로 재계산. `base_rates`는 서울 전체)
@@ -376,7 +378,7 @@ bulk(j, d) = c(j, d) >= 30 AND c(j, d) >= 10 * m(j)
 - 로지스틱 표본 = 코호트 중 `area_m2 > 0`이고 `sigungu_code`가 있는 기록(`logit.n`). 기준율 표는 면적 조건 없이 코호트 전체로 낸다
 - 다른 층 통제 변수 = 같은 필지(`pnu`, 층 미상 기록 포함)에서 개업일 전에 폐업한 기록 수 − 같은 층키의 과거 폐업 횟수, 0~20으로 자른 값. 세지 않는 폐업은 과거 폐업 횟수와 같다
 - `by_sigungu`·`out_of_time`·`with_other_floor_control`은 기본 설정에서만 계산한다. `by_sigungu`의 표준오차도 층키 클러스터다(W0 재현 모드는 W0 스크립트처럼 클러스터 없이)
-- `--method-version w0`(§7.4)는 `license_record`의 일반음식점 기록으로 계산해 `method_version='w0'`, `license_group='general_restaurant'`, 서울 전체(`scope_code='11'`)만 저장한다. 설정·민감도·판정은 없다(`default_setting`·`sensitivity`·`robustness`·`by_floor_scale`·`by_floor_scale_full_history`·`floor_record_count`·`single_with_open_neighbor`가 `null`)
+- `--method-version w0`(§7.4)는 `license_record`의 일반음식점 기록으로 계산해 `method_version='w0'`, `license_group='general_restaurant'`, 서울 전체(`scope_code='11'`)만 저장한다. 설정·민감도·판정은 없다(`default_setting`·`sensitivity`·`robustness`·`by_floor_scale`·`by_floor_scale_full_history`·`floor_record_count`·`single_with_open_neighbor`·`by_attribute`가 `null`)
 
 **민감도 설정 (2026-10-13 결정)** — 전체 조합이 아니라 **기본 설정(§7.2)에서 한 번에 한 항목만 바꿔** 계산한다. 설정마다 결과 항목은 `{is_default, n, event_rate, buckets[{bucket, n, events, rate, ci}], logit{n, or_per_prior, ci, p}, criterion_a, criterion_b}` (버킷은 서울 전체)
 
@@ -452,6 +454,30 @@ bulk(j, d) = c(j, d) >= 30 AND c(j, d) >= 10 * m(j)
 - **전체 이력 기준 층 규모** `by_floor_scale_full_history`: §7.2의 비교용. 항목은 `by_floor_scale`과 같다. 판정·저장·화면에 쓰지 않는다
 - **단독으로 분류됐지만 개업일에 다른 점포가 영업 중이던 기록** `single_with_open_neighbor` = `{single_n, with_open_neighbor_n, share, without_open_neighbor{…}}` — **사후 참고, 판정 불변**(2026-10-13, 결과를 본 뒤 더했다). §7.2의 셈법은 개업일에서 기간을 자르므로, 가게 1곳이 영업 중인 층에 새로 연 가게는 단독(1)이다. 그런 기록이 단독 중 얼마나 되는지, 그 기록을 뺀 단독의 버킷 기준율·1회당 OR이 어떤지 싣는다(`without_open_neighbor`의 항목은 민감도 설정과 같다). "개업일에 영업 중인 다른 점포" = 같은 층키 `F`의 다른 기록 중 `opened_on < 개업일 < 끝`인 것(끝 = `closed_on`, 영업 중이면 기준일. 기간을 모르는 기록은 뺀다). 이 값으로 층 규모 정의·판정·저장·화면을 바꾸지 않는다
 - **층 기록 수별 `4+` 버킷** `floor_record_count.four_plus` = `[{range, n, events, rate}]`: 기본 설정 `4+` 버킷을 그 층의 기록 수(`floor_summary.record_count`와 같은 셈: `H`의 층키 기록 수)로 나눈 값. 구간은 `1-10`, `11-20`, `21-50`, `51+`. T-019에서 한 번만 쟀던 "큰 층 비중"을 잡이 다시 계산한다
+
+**속성별 3년 내 폐업률** `by_attribute` (T-109, 2026-12-02 — **경계는 계산하기 전에 정해 커밋했다. 결과를 보고 바꾸지 않는다**)
+
+- 판정 밖 참고 항목이다. 판정·저장(`base_rate`)·층 페이지 카드에 쓰지 않고 방법론 페이지(docs/40 §4.9)만 쓴다
+- 코호트: §7.2 기본 설정의 코호트 그대로(서울 전체, 모형 카드 `data.n`과 같은 기록). 사건은 같은 `event`(3년 내 폐업). 축 하나씩 나눈 단순 비율이고 **다른 속성은 통제하지 않는다**(통제한 결과는 위 로지스틱)
+- 항목: `by_attribute.{floor_position|area_band|open_year}` = `[{group, n, events, rate, ci}]`. `rate`·`ci`는 버킷 기준율과 같은 계산(Wilson 95%, 소수 4자리). 아래 표의 순서, 기록이 없는 그룹은 빠진다. **축마다 그룹 n의 합 = 코호트 n**(미상 그룹 포함)
+- `n < 200` 그룹도 모형 카드에는 싣고, **화면이 숨긴다**(표시 조건 §7.2와 같은 200)
+- 이 항목은 새 키만 더하므로 `method_version`은 `2026.10.1`을 유지한다(§7.2 규칙)
+
+| 축 | `group` | 정의 (층키 `floor`, `area_m2`, `opened_on`) |
+|---|---|---|
+| `floor_position` 층 위치 | `basement` 지하 | `B{n}` |
+| | `ground` 1층 | `1` |
+| | `upper` 2층 이상 | 숫자 2 이상 |
+| | `other` 그 밖 | 위에 해당하지 않는 값(`RF` 등) |
+| `area_band` 면적대 | `unknown` 면적 미상 | `area_m2`가 없거나 0 이하 |
+| | `lt10` 10평 미만 | 평 < 10 |
+| | `10-20` 10평 이상 20평 미만 | 10 ≤ 평 < 20 |
+| | `20-30` 20평 이상 30평 미만 | 20 ≤ 평 < 30 |
+| | `30-50` 30평 이상 50평 미만 | 30 ≤ 평 < 50 |
+| | `50+` 50평 이상 | 평 ≥ 50 |
+| `open_year` 개업연도 | `2005` … 코호트 마지막 개업일의 연도 | `opened_on`의 연도. 마지막 해는 코호트 마지막 개업일(`data.cohort_to`)까지만 들어 있다 |
+
+- 면적 환산: 평 = `area_m2` × 121/400 (1평 = 400/121㎡, `Fraction`). 경계는 상가 매물에서 흔히 쓰는 평 단위 반올림 값(10·20·30·50평)으로, 면적·폐업률 분포를 보기 전에 정했다. 경계에 걸리면 위 구간(이상)에 넣는다
 
 ### 7.4 W0 재현 모드 (회귀 테스트용)
 
