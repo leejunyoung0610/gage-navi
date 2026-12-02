@@ -13,6 +13,7 @@ paths:
 - 서버 상태는 TanStack Query, 폼은 react-hook-form + zod.
 - 사업장 프로필은 `lib/profile-store.ts`로만 읽고 쓴다(키 `gn.profile.v1`). `localStorage` 접근은 모두 try/catch, 실패해도 화면은 동작해야 한다.
 - 문구: 해요체, 숫자·날짜·금액은 `lib/format.ts`만 사용. 금지 표현은 `docs/40-frontend.md` §6(`scripts/check_copy.py`가 검사).
+- 글자 크기는 `@theme` 토큰 8개(`text-xs`·`sm`·`base`·`xl`·`2xl`·`headline`·`3xl`·`display`)만 쓴다. 임의 크기(`text-[…]`)는 새로 쓰지 않는다(ADR-032). 색도 `@theme` 토큰만 쓴다(예외: 시트 가림막 `bg-black/40`).
 - 판정 배지는 색 + 글자(충족/불충족/확인 필요). 색만으로 의미 전달 금지.
 - 모바일 360px 기준으로 먼저 구현, 터치 영역 44px, 포커스 표시, 폼 라벨 필수.
 - 브라우저 `alert`/`confirm`/`prompt` 금지 — 앱 내 모달·시트 사용.
