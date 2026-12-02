@@ -289,6 +289,18 @@ export interface components {
             data: components["schemas"]["AddressSearchData"];
             meta: components["schemas"]["app__address__router__Meta"];
         };
+        /**
+         * AttributeOut
+         * @description 속성별 3년 내 폐업률. 판정 밖 참고 — 방법론 페이지만 쓴다 (docs/10 §7.3).
+         */
+        AttributeOut: {
+            /** Floor Position */
+            floor_position: components["schemas"]["GroupRateOut"][];
+            /** Area Band */
+            area_band: components["schemas"]["GroupRateOut"][];
+            /** Open Year */
+            open_year: components["schemas"]["GroupRateOut"][];
+        };
         /** BaseRate */
         BaseRate: {
             /** Display */
@@ -463,6 +475,7 @@ export interface components {
              * Format: date
              */
             data_as_of: string;
+            record_breakdown: components["schemas"]["RecordBreakdown"];
         };
         /** CreatedMeta */
         CreatedMeta: {
@@ -648,6 +661,22 @@ export interface components {
             all: components["schemas"]["SettingResult"];
             exclude_parcels_with_floorless_closure: components["schemas"]["SettingResult"];
         };
+        /** GroupRateOut */
+        GroupRateOut: {
+            /** Group */
+            group: string;
+            /** N */
+            n: number;
+            /** Events */
+            events: number;
+            /** Rate */
+            rate: string;
+            /** Ci */
+            ci: [
+                string,
+                string
+            ];
+        };
         /** HealthResponse */
         HealthResponse: {
             /**
@@ -795,6 +824,7 @@ export interface components {
             by_floor_scale_full_history: components["schemas"]["FloorScaleOut"] | null;
             floor_record_count: components["schemas"]["FloorRecordCountOut"] | null;
             single_with_open_neighbor: components["schemas"]["OpenNeighborOut"] | null;
+            by_attribute?: components["schemas"]["AttributeOut"] | null;
         };
         /** ModelCardResponse */
         ModelCardResponse: {
@@ -881,6 +911,19 @@ export interface components {
         PlaceResponse: {
             data: components["schemas"]["PlaceData"];
             meta: components["schemas"]["app__location__places__router__Meta"];
+        };
+        /** RecordBreakdown */
+        RecordBreakdown: {
+            /** Total */
+            total: number;
+            /** Without Pnu */
+            without_pnu: number;
+            /** No Fixed Place */
+            no_fixed_place: number;
+            /** Without Pnu And No Fixed Place */
+            without_pnu_and_no_fixed_place: number;
+            /** Suppressed */
+            suppressed: number;
         };
         /** RecordCountOut */
         RecordCountOut: {

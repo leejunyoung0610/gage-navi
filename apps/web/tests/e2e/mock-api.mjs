@@ -240,6 +240,23 @@ const modelCard = {
   by_floor_scale_full_history: null,
   floor_record_count: null,
   single_with_open_neighbor: null,
+  // 가상 예시 (T-109 속성별 폐업률)
+  by_attribute: {
+    floor_position: [
+      { group: "basement", n: 5000, events: 2200, rate: "0.4400", ci: ["0.4263", "0.4538"] },
+      { group: "ground", n: 9000, events: 3100, rate: "0.3444", ci: ["0.3347", "0.3543"] },
+      { group: "upper", n: 4000, events: 1300, rate: "0.3250", ci: ["0.3106", "0.3397"] },
+    ],
+    area_band: [
+      { group: "unknown", n: 300, events: 150, rate: "0.5000", ci: ["0.4437", "0.5563"] },
+      { group: "lt10", n: 6000, events: 2700, rate: "0.4500", ci: ["0.4374", "0.4627"] },
+      { group: "50+", n: 2000, events: 460, rate: "0.2300", ci: ["0.2121", "0.2490"] },
+    ],
+    open_year: [
+      { group: "2005", n: 800, events: 250, rate: "0.3125", ci: ["0.2814", "0.3454"] },
+      { group: "2023", n: 900, events: 400, rate: "0.4444", ci: ["0.4123", "0.4771"] },
+    ],
+  },
 };
 const searchMatch = {
   measured_on: "2026-11-02",
@@ -333,7 +350,18 @@ createServer((req, res) => {
         model_card: modelCard,
         search_match: searchMatch,
         // 가상 예시 (홈 데이터 규모, T-107)
-        coverage: { record_count: 98765, parcel_count: 4321, data_as_of: "2026-10-07" },
+        coverage: {
+          record_count: 98765,
+          parcel_count: 4321,
+          data_as_of: "2026-10-07",
+          record_breakdown: {
+            total: 99000,
+            without_pnu: 100,
+            no_fixed_place: 140,
+            without_pnu_and_no_fixed_place: 10,
+            suppressed: 5,
+          },
+        },
       },
       meta: { request_id: META.request_id },
     });

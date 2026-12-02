@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { SCALE_LABELS, bucketLabel } from "@/components/BaseRateCard";
+import { RatePlot, rateAxisMax, type RateRow } from "@/components/RatePlot";
 import { SigunguOrPlot } from "@/components/SigunguOrPlot";
 import {
   formatCount,
@@ -15,9 +16,12 @@ import {
   formatStatRange,
 } from "@/lib/format";
 import {
+  MIN_DISPLAY_N,
   bucketOf,
   holds,
   type BucketOut,
+  type Coverage,
+  type GroupRateOut,
   type ModelCard,
   type ModelCardData,
   type ScaleResult,
@@ -129,7 +133,7 @@ export function Methodology({ data }: { data: ModelCardData }) {
   const match = data.search_match;
   return (
     <div className="space-y-10">
-      <Sources card={card} />
+      <Sources card={card} coverage={data.coverage} />
       <SearchAccuracy match={match} />
       <PlaceDefinition />
       <ClosureDefinition card={card} />
@@ -142,7 +146,7 @@ export function Methodology({ data }: { data: ModelCardData }) {
   );
 }
 
-function Sources({ card }: { card: ModelCard | null }) {
+function Sources({ card, coverage }: { card: ModelCard | null; coverage: Coverage | null }) {
   return (
     <Section id="sources" title="데이터 출처와 기준일">
       <ul className="list-disc space-y-1 pl-5">
@@ -159,7 +163,24 @@ function Sources({ card }: { card: ModelCard | null }) {
           ? `통계 기준일: ${NOT_READY}`
           : `통계 기준일은 ${formatDate(card.data.as_of)}이에요(${formatSnapshotLabel(card.data.snapshot_label)} 데이터).`}
       </p>
+      <RecordCount coverage={coverage} />
     </Section>
+  );
+}
+
+/** 기록 수 계산 식 (docs/40 §4.9, docs/30 `coverage.record_breakdown`, T-109) */
+function RecordCount({ coverage }: { coverage: Coverage | null }) {
+  // 이 항목이 생기기 전의 응답이 캐시(1일)에 남아 있을 수 있다 — 그때도 페이지는 열린다
+  const b = coverage?.record_breakdown;
+  if (!coverage || !b) return <p>기록 수: {NOT_READY}</p>;
+  return (
+    <p>
+      화면 이력에 보이는 기록 수는 이렇게 셌어요: 전체 {formatCount(b.total)}건 − 필지 없음{" "}
+      {formatCount(b.without_pnu)}건 − 고정 자리 없음 {formatCount(b.no_fixed_place)}건 + 둘 다{" "}
+      {formatCount(b.without_pnu_and_no_fixed_place)}건 − 정정 요청으로 숨김{" "}
+      {formatCount(b.suppressed)}건 = 이력에 보이는 기록 {formatCount(coverage.record_count)}건.
+      필지 없음과 고정 자리 없음에 둘 다 해당하는 기록은 두 번 빠지지 않게 한 번 더해요.
+    </p>
   );
 }
 
@@ -431,6 +452,16 @@ function Results({ card }: { card: ModelCard | null }) {
             대상 {formatCount(card.data.n)}건 중 3년 안에 폐업한 비율은{" "}
             {formatRate(card.data.event_rate)}예요.
           </p>
+          <RatePlot
+            label="과거 폐업 횟수별 3년 내 폐업률 차트"
+            rows={card.base_rates.map((bucket) => ({
+              key: bucket.bucket,
+              label: bucketLabel(bucket.bucket),
+              n: bucket.n,
+              rate: bucket.rate,
+              ci: bucket.ci,
+            }))}
+          />
           <DataTable
             caption="과거 폐업 횟수별 3년 내 폐업률 (서울 전체, 기본 설정)"
             headers={["과거 폐업", "대상 가게", "3년 내 폐업률", "95% 신뢰구간"]}
@@ -441,10 +472,11 @@ function Results({ card }: { card: ModelCard | null }) {
               formatRateRange(bucket.ci),
             ])}
           />
+          <OutOfTime outOfTime={card.out_of_time} />
           <LogitResult logit={card.logit} />
           <FloorScaleResult scales={card.by_floor_scale} />
           <SigunguResult card={card} />
-          <OutOfTime outOfTime={card.out_of_time} />
+          <AttributeResult card={card} />
         </>
       )}
     </Section>
@@ -520,6 +552,100 @@ function SigunguResult({ card }: { card: ModelCard }) {
         컸고, 그중 95% 신뢰구간 하한까지 1보다 큰 곳은 {formatCount(lowerAbove)}곳이에요.
       </p>
       <SigunguOrPlot items={items} />
+    </div>
+  );
+}
+
+const GROUP_LABELS: Record<string, string> = {
+  basement: "지하",
+  ground: "1층",
+  upper: "2층 이상",
+  other: "그 밖(옥상 등)",
+  unknown: "면적 미상",
+  lt10: "10평 미만",
+  "10-20": "10평 이상 20평 미만",
+  "20-30": "20평 이상 30평 미만",
+  "30-50": "30평 이상 50평 미만",
+  "50+": "50평 이상",
+};
+
+const ATTRIBUTE_AXES = [
+  ["floor_position", "층 위치"],
+  ["area_band", "면적대"],
+  ["open_year", "개업연도"],
+] as const;
+
+function groupLabel(axis: (typeof ATTRIBUTE_AXES)[number][0], group: string): string {
+  if (axis === "open_year") return `${group}년`;
+  const label = GROUP_LABELS[group];
+  if (label === undefined) throw new RangeError(`그룹이 아니에요: ${group}`);
+  return label;
+}
+
+/** 속성별 3년 내 폐업률 (docs/40 §4.9, docs/10 §7.3 `by_attribute`, T-109) */
+function AttributeResult({ card }: { card: ModelCard }) {
+  const attrs = card.by_attribute;
+  if (!attrs) {
+    return (
+      <div className="space-y-1">
+        <h3 className="font-bold">층 위치·면적대·개업연도별</h3>
+        <p>속성별 폐업률은 {NOT_READY}</p>
+      </div>
+    );
+  }
+  const axes = ATTRIBUTE_AXES.map(([axis, title]) => {
+    const groups: readonly GroupRateOut[] = attrs[axis];
+    const shown = groups.filter((group) => group.n >= MIN_DISPLAY_N);
+    const rows: RateRow[] = shown.map((group) => ({
+      key: group.group,
+      label: groupLabel(axis, group.group),
+      n: group.n,
+      rate: group.rate,
+      ci: group.ci,
+    }));
+    return { axis, title, rows, hidden: groups.length - shown.length };
+  });
+  const hidden = axes.reduce((sum, item) => sum + item.hidden, 0);
+  // 세 차트가 같은 가로축을 써서 서로 견줄 수 있게 한다
+  const max = rateAxisMax(axes.flatMap((item) => item.rows));
+  return (
+    <div className="space-y-3">
+      <h3 className="font-bold">층 위치·면적대·개업연도별</h3>
+      <p>
+        위 기준율과 같은 가게들을 한 가지 속성으로 나눠 3년 내 폐업률을 봤어요(서울 전체). 면적대는
+        10·20·30·50평에서 나눴어요(1평 = 400/121㎡).
+      </p>
+      <p className="font-bold">
+        한 가지 속성으로만 나눈 비율이에요. 다른 조건(업종·지역 등)을 맞추지 않았고, 이 자리의
+        앞날을 예측하는 값이 아니에요.
+      </p>
+      {axes.map(({ axis, title, rows }) =>
+        rows.length === 0 ? null : (
+          <div key={axis} className="space-y-1">
+            <h4 className="text-sm font-bold">{title}별</h4>
+            <RatePlot label={`${title}별 3년 내 폐업률 차트`} rows={rows} max={max} />
+          </div>
+        ),
+      )}
+      <p className="text-sm">
+        개업연도의 마지막 해는 {formatDate(card.data.cohort_to)}까지 문을 연 가게만 들어 있어요.
+        {hidden > 0
+          ? ` 표본이 ${formatCount(MIN_DISPLAY_N)}건 미만인 ${formatCount(hidden)}개 그룹은 뺐어요.`
+          : ""}
+      </p>
+      <DataTable
+        caption="속성별 3년 내 폐업률 (서울 전체)"
+        headers={["속성", "그룹", "대상 가게", "3년 내 폐업률", "95% 신뢰구간"]}
+        rows={axes.flatMap(({ title, rows }) =>
+          rows.map((row) => [
+            title,
+            row.label,
+            formatCount(row.n),
+            formatRate(row.rate),
+            formatRateRange(row.ci),
+          ]),
+        )}
+      />
     </div>
   );
 }
