@@ -42,7 +42,7 @@ export function SigunguOrPlot({ items }: { items: readonly SigunguOut[] }) {
                     }}
                   />
                   <div
-                    className="bg-brand-strong absolute top-1 h-3 w-3 -translate-x-1/2 rounded-full"
+                    className="bg-brand absolute top-1 h-3 w-3 -translate-x-1/2 rounded-full"
                     style={{ left: position(item.or, lo, hi) }}
                   />
                 </div>

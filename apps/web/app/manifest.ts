@@ -1,5 +1,7 @@
 import type { MetadataRoute } from "next";
 
+import { COLORS } from "@/lib/tokens";
+
 // docs/40 §8
 export default function manifest(): MetadataRoute.Manifest {
   return {
@@ -10,8 +12,8 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: "/",
     scope: "/",
     display: "standalone",
-    background_color: "#ffffff",
-    theme_color: "#0f766e",
+    background_color: COLORS.raised,
+    theme_color: COLORS.brand,
     icons: [
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
       { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },

@@ -79,7 +79,7 @@ export default async function HomePage() {
       <h1 className="text-[1.625rem] leading-snug font-bold tracking-tight">
         계약하기 전에,
         <br />
-        <span className="text-brand-strong">그 자리를 거쳐 간 가게들</span>을 보세요
+        <span className="text-brand">그 자리를 거쳐 간 가게들</span>을 보세요
       </h1>
       <p className="text-muted mt-3">{HOME_DESCRIPTION}</p>
       <div className="mt-5">
@@ -88,10 +88,10 @@ export default async function HomePage() {
 
       <Link
         href={EXAMPLE_PLACE.href}
-        className="mt-5 block rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 hover:border-teal-400"
+        className="mt-5 block rounded-xl border border-line bg-chip px-4 py-3 hover:border-brand-hover"
       >
-        <span className="text-brand-strong block text-sm font-semibold">예시 자리 보기</span>
-        <span className="mt-0.5 flex items-center justify-between text-lg font-bold">
+        <span className="text-brand block text-sm font-semibold">예시 자리 보기</span>
+        <span className="mt-0.5 flex items-center justify-between text-xl font-bold">
           {EXAMPLE_PLACE.label}
           <span aria-hidden="true">→</span>
         </span>
@@ -99,7 +99,7 @@ export default async function HomePage() {
       </Link>
 
       <section aria-labelledby="home-features" className="mt-8">
-        <h2 id="home-features" className="text-lg font-bold">
+        <h2 id="home-features" className="text-xl font-bold">
           이 자리에서 볼 수 있는 것
         </h2>
         <ul className="mt-3 space-y-3">

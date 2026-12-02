@@ -45,17 +45,17 @@ export function RatePlot({
               {/* 구간이 좁아도 보이게 양 끝에 눈금을 둔다 */}
               <div
                 data-mark="interval"
-                className="border-brand-strong absolute top-1 h-3 min-w-px border-x-2"
+                className="border-brand absolute top-1 h-3 min-w-px border-x-2"
                 style={{
                   left: position(row.ci[0], max),
                   width: `calc(${position(row.ci[1], max)} - ${position(row.ci[0], max)})`,
                 }}
               >
-                <div className="bg-brand-strong absolute top-[5px] h-0.5 w-full" />
+                <div className="bg-brand absolute top-[5px] h-0.5 w-full" />
               </div>
               <div
                 data-mark="point"
-                className="bg-brand-strong ring-surface absolute top-1.5 h-2 w-2 -translate-x-1/2 rounded-full ring-2"
+                className="bg-brand ring-surface absolute top-1.5 h-2 w-2 -translate-x-1/2 rounded-full ring-2"
                 style={{ left: position(row.rate, max) }}
               />
             </div>
