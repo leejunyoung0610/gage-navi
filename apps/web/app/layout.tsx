@@ -10,6 +10,10 @@ import { metadataBase } from "@/lib/share";
 
 import { Providers } from "./providers";
 
+// 웹 글꼴: 저자가 배포한 Pretendard 1.3.9 variable 동적 서브셋을 고치지 않고 그대로 싣는다(ADR-032, SIL OFL 1.1 —
+// 원문 public/licenses/pretendard-OFL.txt). Next가 woff2를 해시 붙은 정적 파일로 내보내고, 쓰는 글자 범위만 받는다
+import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
+
 import "./globals.css";
 
 export const metadata: Metadata = {
