@@ -59,6 +59,7 @@ FLOOR_POSITIONS = ("basement", "ground", "upper", "other")
 PYEONG_M2 = Fraction(400, 121)  # 1평
 AREA_BANDS = ("unknown", "lt10", "10-20", "20-30", "30-50", "50+")
 _AREA_EDGES_PYEONG = (10, 20, 30, 50)  # lt10 | 10-20 | 20-30 | 30-50 | 50+
+SHORT_DAYS = 30  # 면적 미상 설명용. 결과를 본 뒤 고른 값 — 판정·정의에 쓰지 않는다
 
 
 def quantize(value: Decimal) -> Decimal:
@@ -252,12 +253,23 @@ class GroupRateOut(_Model):
     ci: tuple[Decimal, Decimal]
 
 
+class AreaUnknownOut(_Model):
+    """면적 미상 그룹 설명용 (docs/10 §7.3, 결과를 본 뒤 더함). 판정·정의에 쓰지 않는다."""
+
+    n: int
+    area_null: int
+    area_zero_or_less: int
+    closed_within_30_days: int
+    closed_within_30_days_share: Decimal
+
+
 class AttributeOut(_Model):
     """속성별 3년 내 폐업률. 판정 밖 참고 — 방법론 페이지만 쓴다 (docs/10 §7.3)."""
 
     floor_position: list[GroupRateOut]
     area_band: list[GroupRateOut]
     open_year: list[GroupRateOut]
+    area_unknown: AreaUnknownOut | None = None  # 면적 미상 기록이 없으면 null
 
 
 class ModelCardPayload(_Model):
@@ -532,13 +544,30 @@ def _group_rates(
     return rows
 
 
+def _area_unknown(cohort: pd.DataFrame, bands: "pd.Series[str]") -> AreaUnknownOut | None:
+    unknown = cohort[bands == "unknown"]
+    if unknown.empty:
+        return None
+    short = int((unknown["event"] & (unknown["tenure_days"] <= SHORT_DAYS)).sum())
+    nulls = int(unknown["area_m2"].isna().sum())
+    return AreaUnknownOut(
+        n=len(unknown),
+        area_null=nulls,
+        area_zero_or_less=len(unknown) - nulls,
+        closed_within_30_days=short,
+        closed_within_30_days_share=quantize(Decimal(short) / Decimal(len(unknown))),
+    )
+
+
 def by_attribute(cohort: pd.DataFrame) -> AttributeOut:
     """기본 설정 코호트를 속성 하나씩으로 나눈 3년 내 폐업률 (서울 전체, 다른 속성 통제 없음)."""
     years = cohort["opened_on"].dt.year.astype(int).astype(str)
+    bands = area_band(cohort["area_m2"])
     return AttributeOut(
         floor_position=_group_rates(cohort, floor_position(cohort["floor"]), list(FLOOR_POSITIONS)),
-        area_band=_group_rates(cohort, area_band(cohort["area_m2"]), list(AREA_BANDS)),
+        area_band=_group_rates(cohort, bands, list(AREA_BANDS)),
         open_year=_group_rates(cohort, years, sorted(years.unique())),
+        area_unknown=_area_unknown(cohort, bands),
     )
 
 

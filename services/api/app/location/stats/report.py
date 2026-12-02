@@ -297,6 +297,16 @@ def _attribute_lines(card: ModelCardPayload) -> list[str]:
         "| 축 | 그룹 | n | 3년 내 폐업 | 비율 | Wilson 95% |",
         "|---|---|---|---|---|---|",
     ]
+    detail = attrs.area_unknown
+    if detail is not None:
+        lines[5:5] = [
+            f"면적 미상 {detail.n:,}건 = `area_m2` NULL {detail.area_null:,}건 + 0 이하"
+            f" {detail.area_zero_or_less:,}건. 그중 개업 후 30일 안에 폐업"
+            f" {detail.closed_within_30_days:,}건({_pct(detail.closed_within_30_days_share)})."
+            " 화면은 면적 미상을 차트에서 빼고 표에만 둔다(결과를 본 뒤 결정 2026-12-02,"
+            " docs/10 §7.3).",
+            "",
+        ]
     for key, label in ATTRIBUTE_AXES:
         for group in getattr(attrs, key):
             lines.append(
