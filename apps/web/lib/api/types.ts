@@ -290,6 +290,22 @@ export interface components {
             meta: components["schemas"]["app__address__router__Meta"];
         };
         /**
+         * AreaUnknownOut
+         * @description 면적 미상 그룹 설명용 (docs/10 §7.3, 결과를 본 뒤 더함). 판정·정의에 쓰지 않는다.
+         */
+        AreaUnknownOut: {
+            /** N */
+            n: number;
+            /** Area Null */
+            area_null: number;
+            /** Area Zero Or Less */
+            area_zero_or_less: number;
+            /** Closed Within 30 Days */
+            closed_within_30_days: number;
+            /** Closed Within 30 Days Share */
+            closed_within_30_days_share: string;
+        };
+        /**
          * AttributeOut
          * @description 속성별 3년 내 폐업률. 판정 밖 참고 — 방법론 페이지만 쓴다 (docs/10 §7.3).
          */
@@ -300,6 +316,7 @@ export interface components {
             area_band: components["schemas"]["GroupRateOut"][];
             /** Open Year */
             open_year: components["schemas"]["GroupRateOut"][];
+            area_unknown?: components["schemas"]["AreaUnknownOut"] | null;
         };
         /** BaseRate */
         BaseRate: {

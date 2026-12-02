@@ -569,6 +569,8 @@ const GROUP_LABELS: Record<string, string> = {
   "50+": "50평 이상",
 };
 
+const AREA_UNKNOWN = "unknown";
+
 const ATTRIBUTE_AXES = [
   ["floor_position", "층 위치"],
   ["area_band", "면적대"],
@@ -603,11 +605,15 @@ function AttributeResult({ card }: { card: ModelCard }) {
       rate: group.rate,
       ci: group.ci,
     }));
-    return { axis, title, rows, hidden: groups.length - shown.length };
+    // 면적 미상은 면적대가 아니라 차트에서 빼고 표에만 둔다 (결과를 본 뒤 결정 2026-12-02)
+    const chartRows = rows.filter((row) => row.key !== AREA_UNKNOWN);
+    return { axis, title, rows, chartRows, hidden: groups.length - shown.length };
   });
   const hidden = axes.reduce((sum, item) => sum + item.hidden, 0);
   // 세 차트가 같은 가로축을 써서 서로 견줄 수 있게 한다
-  const max = rateAxisMax(axes.flatMap((item) => item.rows));
+  const max = rateAxisMax(axes.flatMap((item) => item.chartRows));
+  const unknown = attrs.area_unknown;
+  const unknownInTable = axes.some(({ rows }) => rows.some((row) => row.key === AREA_UNKNOWN));
   return (
     <div className="space-y-3">
       <h3 className="font-bold">층 위치·면적대·개업연도별</h3>
@@ -619,11 +625,11 @@ function AttributeResult({ card }: { card: ModelCard }) {
         한 가지 속성으로만 나눈 비율이에요. 다른 조건(업종·지역 등)을 맞추지 않았고, 이 자리의
         앞날을 예측하는 값이 아니에요.
       </p>
-      {axes.map(({ axis, title, rows }) =>
-        rows.length === 0 ? null : (
+      {axes.map(({ axis, title, chartRows }) =>
+        chartRows.length === 0 ? null : (
           <div key={axis} className="space-y-1">
             <h4 className="text-sm font-bold">{title}별</h4>
-            <RatePlot label={`${title}별 3년 내 폐업률 차트`} rows={rows} max={max} />
+            <RatePlot label={`${title}별 3년 내 폐업률 차트`} rows={chartRows} max={max} />
           </div>
         ),
       )}
@@ -646,6 +652,14 @@ function AttributeResult({ card }: { card: ModelCard }) {
           ]),
         )}
       />
+      {unknown && unknownInTable ? (
+        <p className="text-sm">
+          면적 미상은 원본에 면적이 비었거나({formatCount(unknown.area_null)}건) 0으로 적힌(
+          {formatCount(unknown.area_zero_or_less)}건) 기록이에요. 그중{" "}
+          {formatRate(unknown.closed_within_30_days_share)}가 문을 연 지 30일 안에 폐업해서,
+          면적대와 같은 줄에 놓고 비교하지 않았어요.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -673,6 +687,7 @@ function OutOfTime({ outOfTime }: { outOfTime: ModelCard["out_of_time"] }) {
 function Limits({ card }: { card: ModelCard | null }) {
   const large = card?.by_floor_scale?.large ?? null;
   const largeMany = large ? bucketOf(large.buckets, "4+") : null;
+  const areaUnknown = card?.by_attribute?.area_unknown ?? null;
   return (
     <Section id="limits" title="한계">
       <ul className="list-disc space-y-1 pl-5">
@@ -692,6 +707,14 @@ function Limits({ card }: { card: ModelCard | null }) {
           층을 읽을 수 없는 기록(특히 2005년 전 기록)은 통계에 들어가지 않아요. 그래서 과거 폐업
           횟수가 실제보다 적게 세어졌을 수 있어요.
         </li>
+        {areaUnknown ? (
+          <li>
+            면적이 원본에 비었거나 0인 기록 {formatCount(areaUnknown.n)}건(그중{" "}
+            {formatRate(areaUnknown.closed_within_30_days_share)}가 30일 안에 폐업)도 과거 폐업
+            횟수별 기준율에 들어 있어요. 문을 연 지 얼마 안 돼 닫은 기록도 과거 폐업 횟수에 한
+            번으로 세요.
+          </li>
+        ) : null}
         {large && largeMany && large.n > 0 ? (
           <li>
             {SCALE_LABELS.large}은 대상 {formatCount(large.n)}건 중{" "}
