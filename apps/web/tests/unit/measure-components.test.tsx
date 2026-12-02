@@ -60,6 +60,35 @@ describe("VisitMeasure", () => {
     expect(fetchMock.mock.calls[0]![0]).toBe(`${API}/api/v1/measure/events`);
   });
 
+  it("'보냈음' 기록이 전송보다 먼저다 (T-118)", async () => {
+    const flagAtSend: (string | null)[] = [];
+    fetchMock.mockImplementation(async () => {
+      flagAtSend.push(localStorage.getItem(MEASURE_KEYS.firstSent));
+      return new Response(null, { status: 204 });
+    });
+    render(<VisitMeasure />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(flagAtSend).toEqual(["1"]);
+    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ keepalive: true });
+  });
+
+  it.each([
+    ["네트워크 오류", () => Promise.reject(new TypeError("가상 네트워크 오류"))],
+    ["응답 503", async () => new Response(null, { status: 503 })],
+  ])("전송이 실패해도(%s) 다음 방문에 다시 보내지 않는다 (T-118)", async (_, fail) => {
+    fetchMock.mockImplementation(fail);
+    render(<VisitMeasure />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await settle();
+    // 다음 방문: 페이지를 새로 연 것처럼 한 번 실행 상태를 지우고 다시 그린다
+    cleanup();
+    resetVisitMeasureForTest();
+    fetchMock.mockImplementation(async () => new Response(null, { status: 204 }));
+    render(<VisitMeasure />);
+    await settle();
+    expect(sentBodies()).toEqual([{ event: "first_visit", date: "2026-11-01" }]);
+  });
+
   it("측정 끄기 플래그를 켠 브라우저는 요청을 보내지 않는다", async () => {
     localStorage.setItem(MEASURE_KEYS.off, "1");
     render(<VisitMeasure />);
