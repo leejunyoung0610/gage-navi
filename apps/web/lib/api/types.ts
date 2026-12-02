@@ -123,6 +123,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stats/regions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Regions */
+        get: operations["get_regions_api_v1_stats_regions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sitemap/sigungu": {
         parameters: {
             query?: never;
@@ -418,6 +435,49 @@ export interface components {
             /** Buckets */
             buckets: components["schemas"]["CensoredBucketOut"][];
         };
+        /** ClosureRate */
+        ClosureRate: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "insufficient_sample";
+            /** N */
+            n: number;
+            /** Rate */
+            rate: string | null;
+            /** Ci */
+            ci: [
+                string,
+                string
+            ] | null;
+            /** Band */
+            band: ("lower" | "similar" | "higher") | null;
+        };
+        /** ClosureRateBasis */
+        ClosureRateBasis: {
+            /** Snapshot Label */
+            snapshot_label: string;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /**
+             * Cohort From
+             * Format: date
+             */
+            cohort_from: string;
+            /**
+             * Cohort To
+             * Format: date
+             */
+            cohort_to: string;
+            /** Excluded Floor Scales */
+            excluded_floor_scales: string[];
+            /** Min N */
+            min_n: number;
+        };
         /** ConvenienceStoreOut */
         ConvenienceStoreOut: {
             excluded: components["schemas"]["SettingResult"];
@@ -480,6 +540,29 @@ export interface components {
         CorrectionResponse: {
             data: components["schemas"]["CorrectionCreated"];
             meta: components["schemas"]["CreatedMeta"];
+        };
+        /** CountBasis */
+        CountBasis: {
+            /**
+             * Data As Of
+             * Format: date
+             */
+            data_as_of: string;
+            /** Month */
+            month: string;
+        };
+        /** Counts */
+        Counts: {
+            /** Records */
+            records: number;
+            /** Open Now */
+            open_now: number;
+            /** Opened In Month */
+            opened_in_month: number;
+            /** Closed In Month */
+            closed_in_month: number;
+            /** Closed Bulk Excluded */
+            closed_bulk_excluded: number;
         };
         /** Coverage */
         Coverage: {
@@ -842,6 +925,7 @@ export interface components {
             floor_record_count: components["schemas"]["FloorRecordCountOut"] | null;
             single_with_open_neighbor: components["schemas"]["OpenNeighborOut"] | null;
             by_attribute?: components["schemas"]["AttributeOut"] | null;
+            by_region?: components["schemas"]["RegionRatesOut"] | null;
         };
         /** ModelCardResponse */
         ModelCardResponse: {
@@ -952,6 +1036,66 @@ export interface components {
             events: number;
             /** Rate */
             rate: string;
+        };
+        /** RegionItem */
+        RegionItem: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            closure_rate: components["schemas"]["ClosureRate"] | null;
+            counts: components["schemas"]["Counts"] | null;
+        };
+        /** RegionRate */
+        RegionRate: {
+            /** N */
+            n: number;
+            /** Events */
+            events: number;
+            /** Rate */
+            rate: string | null;
+            /** Ci */
+            ci: [
+                string,
+                string
+            ] | null;
+        };
+        /**
+         * RegionRatesOut
+         * @description 모형 카드 `by_region` (docs/10 §7.5).
+         */
+        RegionRatesOut: {
+            /** Excluded Floor Scales */
+            excluded_floor_scales: string[];
+            seoul: components["schemas"]["RegionRate"];
+            /** Sigungu */
+            sigungu: components["schemas"]["SigunguRate"][];
+        };
+        /** RegionsData */
+        RegionsData: {
+            /** Level */
+            level: string;
+            /** Parent */
+            parent: string;
+            /** Method Version */
+            method_version: string;
+            /** Evidence Key */
+            evidence_key: string;
+            closure_rate_basis: components["schemas"]["ClosureRateBasis"] | null;
+            count_basis: components["schemas"]["CountBasis"] | null;
+            seoul: components["schemas"]["RegionItem"];
+            /** Regions */
+            regions: components["schemas"]["RegionItem"][];
+        };
+        /** RegionsMeta */
+        RegionsMeta: {
+            /** Request Id */
+            request_id: string;
+        };
+        /** RegionsResponse */
+        RegionsResponse: {
+            data: components["schemas"]["RegionsData"];
+            meta: components["schemas"]["RegionsMeta"];
         };
         /** RelatedOnly */
         RelatedOnly: {
@@ -1148,6 +1292,24 @@ export interface components {
                 number,
                 number
             ] | null;
+        };
+        /** SigunguRate */
+        SigunguRate: {
+            /** N */
+            n: number;
+            /** Events */
+            events: number;
+            /** Rate */
+            rate: string | null;
+            /** Ci */
+            ci: [
+                string,
+                string
+            ] | null;
+            /** Code */
+            code: string;
+            /** Band */
+            band: ("lower" | "similar" | "higher") | null;
         };
         /** SitemapFloor */
         SitemapFloor: {
@@ -1562,6 +1724,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelCardResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_regions_api_v1_stats_regions_get: {
+        parameters: {
+            query: {
+                level: string;
+                parent: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegionsResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Service Unavailable */

@@ -178,7 +178,7 @@ def test_compute_payload_matches_documented_structure(strong: pd.DataFrame) -> N
     assert set(payload) == {
         "data", "default_setting", "base_rates", "logit", "by_sigungu", "out_of_time",
         "sensitivity", "robustness", "by_floor_scale", "by_floor_scale_full_history",
-        "floor_record_count", "single_with_open_neighbor", "by_attribute",
+        "floor_record_count", "single_with_open_neighbor", "by_attribute", "by_region",
     }  # fmt: skip
     assert set(payload["sensitivity"]) == {
         "bulk_exclusion", "convenience_store", "exclude_stale", "floor_unknown", "bulk_as_censored",
