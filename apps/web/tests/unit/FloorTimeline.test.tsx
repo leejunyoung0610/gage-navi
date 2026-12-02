@@ -6,7 +6,8 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { FloorTimeline, INITIAL_COUNT, type TimelineRecord } from "@/components/FloorTimeline";
+import { FloorTimeline, type TimelineRecord } from "@/components/FloorTimeline";
+import { INITIAL_COUNT } from "@/lib/timeline";
 import { HO_GROUP_COLORS, hoMarks } from "@/lib/place";
 
 afterEach(cleanup);

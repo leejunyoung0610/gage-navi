@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 import { BaseRateCard } from "@/components/BaseRateCard";
 import { CorrectionButton, CorrectionProvider } from "@/components/CorrectionSheet";
+import { FloorChronicle } from "@/components/FloorChronicle";
 import { FloorTimeline } from "@/components/FloorTimeline";
 import { HelpfulPrompt } from "@/components/HelpfulPrompt";
 import { PlaceNotices } from "@/components/PlaceNotices";
@@ -11,6 +12,7 @@ import { daysToMonths, formatCount, formatFloor, formatMonths } from "@/lib/form
 import { isIndexableFloor, pageRobots } from "@/lib/indexing";
 import { fetchFloor, type FloorData } from "@/lib/place";
 import { shareMetadata } from "@/lib/share";
+import { FLOOR_INITIAL_COUNT, recentFirst } from "@/lib/timeline";
 
 // ISR 1일 (docs/40 §2)
 export const revalidate = 86400;
@@ -62,8 +64,10 @@ export default async function FloorPage({ params }: { params: Params }) {
     );
   }
   const { data, dataAsOf } = result;
+  // 목록·정정 시트는 최근 순 (docs/40 §4.4-5·6, T-108)
+  const recent = recentFirst(data.history);
   return (
-    <CorrectionProvider pnu={data.pnu} floor={data.floor}>
+    <CorrectionProvider pnu={data.pnu} floor={data.floor} records={recent} dataAsOf={dataAsOf}>
       <main className="max-w-page mx-auto space-y-6 px-4 py-8">
         <header>
           <h1 className="text-xl font-bold break-words">
@@ -77,14 +81,16 @@ export default async function FloorPage({ params }: { params: Params }) {
           </Link>
         </header>
         <SummaryChips data={data} />
+        <FloorChronicle history={data.history} dataAsOf={dataAsOf} />
         <BaseRateCard baseRate={data.base_rate} />
         <PlaceNotices notices={data.notices} pnu={data.pnu} />
         <section aria-labelledby="timeline-title" className="space-y-2">
           <h2 id="timeline-title" className="font-bold">
-            이 층을 거쳐간 가게
+            이 층을 거쳐간 가게 <span className="text-muted text-sm font-normal">최근 순</span>
           </h2>
           <FloorTimeline
-            history={data.history}
+            history={recent}
+            initialCount={FLOOR_INITIAL_COUNT}
             hoGroups={data.ho_groups}
             dataAsOf={dataAsOf}
             label="층 이력"

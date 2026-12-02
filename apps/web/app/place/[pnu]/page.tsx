@@ -53,7 +53,12 @@ export default async function PlacePage({ params }: { params: Params }) {
   }
 
   return (
-    <CorrectionProvider pnu={data.pnu} floor={null}>
+    <CorrectionProvider
+      pnu={data.pnu}
+      floor={null}
+      records={data.history_without_floor}
+      dataAsOf={dataAsOf}
+    >
       <main className="max-w-page mx-auto space-y-6 px-4 py-8">
         <header>
           <h1 className="text-xl font-bold break-words">{data.jibun_label}</h1>

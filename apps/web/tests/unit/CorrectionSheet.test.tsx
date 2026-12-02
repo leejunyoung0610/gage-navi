@@ -25,6 +25,15 @@ const RECORD: TimelineRecord = {
   bulk_closure_detail: null,
   stale_suspect: false,
 };
+const OTHER: TimelineRecord = {
+  ...RECORD,
+  record_id: 2210,
+  name: "가상카페",
+  opened_on: "2015-01-02",
+  closed_on: null,
+  status: "open",
+};
+const HISTORY = [OTHER, RECORD];
 
 const fetchMock = vi.fn();
 
@@ -47,8 +56,8 @@ afterEach(() => {
 
 function renderFloor(floor: string | null = "1") {
   return render(
-    <CorrectionProvider pnu={PNU} floor={floor}>
-      <FloorTimeline history={[RECORD]} dataAsOf="2026-11-01" label="층 이력" />
+    <CorrectionProvider pnu={PNU} floor={floor} records={HISTORY} dataAsOf="2026-11-01">
+      <FloorTimeline history={HISTORY} dataAsOf="2026-11-01" label="층 이력" />
       <CorrectionButton />
     </CorrectionProvider>,
   );
@@ -57,9 +66,28 @@ function renderFloor(floor: string | null = "1") {
 const sentBody = () => JSON.parse(fetchMock.mock.calls[0]![1].body as string) as unknown;
 
 describe("CorrectionSheet", () => {
-  it("기록에서 열면 층·기록과 함께 보낸다", async () => {
+  it("목록에는 기록별 정정 버튼이 없다 (T-108)", () => {
     renderFloor("1");
-    fireEvent.click(screen.getByRole("button", { name: "이 기록 정정 요청" }));
+    expect(screen.queryByRole("button", { name: /이 기록 정정 요청/ })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "정보가 잘못됐나요?" })).toHaveLength(1);
+  });
+
+  it("시트의 '어느 기록인가요?'는 이 층 전체 + 기록 전부를 목록 순서로", () => {
+    renderFloor("1");
+    fireEvent.click(screen.getByRole("button", { name: "정보가 잘못됐나요?" }));
+    const select = screen.getByLabelText("어느 기록인가요?") as HTMLSelectElement;
+    expect(select.value).toBe("");
+    expect([...select.options].map((o) => o.text)).toEqual([
+      "특정 기록이 아니에요(이 층 전체)",
+      "가상카페 · 2015.01 – 지금",
+      "가상분식 · 2011.03 – 2013.08",
+    ]);
+  });
+
+  it("기록을 고르면 층·기록과 함께 보낸다", async () => {
+    renderFloor("1");
+    fireEvent.click(screen.getByRole("button", { name: "정보가 잘못됐나요?" }));
+    fireEvent.change(screen.getByLabelText("어느 기록인가요?"), { target: { value: "1032" } });
     const dialog = screen.getByRole("dialog", { name: "정보 정정 요청" });
     expect(dialog.textContent).toContain("연락처 같은 개인정보는 적지 말아 주세요.");
     fireEvent.click(screen.getByLabelText("기록을 내려 주세요"));
@@ -80,9 +108,11 @@ describe("CorrectionSheet", () => {
     });
   });
 
-  it("페이지 버튼으로 열면 기록 없이, 필지 페이지는 층 없이", async () => {
+  it("기록을 고르지 않으면 기록 없이, 필지 페이지는 층 없이", async () => {
     renderFloor(null);
     fireEvent.click(screen.getByRole("button", { name: "정보가 잘못됐나요?" }));
+    const select = screen.getByLabelText("어느 기록인가요?") as HTMLSelectElement;
+    expect(select.options[0]!.text).toBe("특정 기록이 아니에요(이 필지 전체)");
     fireEvent.change(screen.getByLabelText("무엇이 잘못됐나요?"), {
       target: { value: "가상 예시" },
     });

@@ -34,6 +34,30 @@ const history = Array.from({ length: 30 }, (_, i) => ({
   stale_suspect: i === 3,
 }));
 
+// 기록이 많은 층(T-108 Lighthouse "기록이 많은 층 포함"): 실데이터 최대 2,370건·동시 영업 최대 194곳에 맞춘
+// 가상 예시. 개업일은 2000~2026년에 고르게, 영업 기간은 2개월~약 4년
+const pad = (n) => String(n).padStart(2, "0");
+const bigHistory = Array.from({ length: 2370 }, (_, i) => {
+  const openMonth = Math.floor((i * 322) / 2370); // 2000-01부터 약 26년 8개월
+  const months = 2 + ((i * 37) % 48);
+  const closeMonth = openMonth + months;
+  const open = closeMonth >= 322;
+  return {
+    ...record(10000 + i),
+    name: `가상가게 ${i}`,
+    opened_on: `${2000 + Math.floor(openMonth / 12)}-${pad((openMonth % 12) + 1)}-15`,
+    closed_on: open
+      ? null
+      : `${2000 + Math.floor(closeMonth / 12)}-${pad((closeMonth % 12) + 1)}-10`,
+    status: open ? "open" : "closed",
+    ho_list: [],
+    bulk_closure: !open && i % 97 === 0,
+    bulk_closure_detail:
+      !open && i % 97 === 0 ? { jurisdiction_label: "가상구", closure_count: 412 } : null,
+    stale_suspect: false,
+  };
+});
+
 const place = {
   pnu: PNU,
   jibun_label: LONG_LABEL,
@@ -42,6 +66,7 @@ const place = {
   floors: [
     { floor: "B1", record_count: 3, open_now_count: 1 },
     { floor: "1", record_count: 30, open_now_count: 8 },
+    { floor: "2", record_count: bigHistory.length, open_now_count: 100 },
   ],
   records_without_floor: floorless.length,
   history_without_floor: floorless,
@@ -92,29 +117,32 @@ const baseRate = (floor) =>
         method_version: "2026.10.1",
       };
 
-const floorData = (floor) => ({
+const floorData = (floor, rows = history) => ({
   pnu: PNU,
   floor,
   jibun_label: LONG_LABEL,
   summary: {
-    record_count: history.length,
+    record_count: rows.length,
     records_since_2005: 20,
     open_now_count: 8,
     median_closed_tenure_days: 812,
     has_concurrent: true,
     max_concurrent: 5,
   },
-  history,
-  ho_groups: [
-    {
-      ho: "101",
-      record_ids: history.filter((r) => r.ho_list[0] === "101").map((r) => r.record_id),
-    },
-    {
-      ho: "102",
-      record_ids: history.filter((r) => r.ho_list[0] === "102").map((r) => r.record_id),
-    },
-  ],
+  history: rows,
+  ho_groups:
+    rows !== history
+      ? []
+      : [
+          {
+            ho: "101",
+            record_ids: history.filter((r) => r.ho_list[0] === "101").map((r) => r.record_id),
+          },
+          {
+            ho: "102",
+            record_ids: history.filter((r) => r.ho_list[0] === "102").map((r) => r.record_id),
+          },
+        ],
   base_rate: baseRate(floor),
   notices: [
     "multiple_units_possible",
@@ -313,6 +341,9 @@ createServer((req, res) => {
   const floorMatch = /^\/api\/v1\/places\/(\d{19})\/floors\/([^/]+)$/.exec(path);
   if (floorMatch && floorMatch[1] === PNU && ["B1", "1"].includes(floorMatch[2])) {
     return send(res, 200, { data: floorData(floorMatch[2]), meta: META });
+  }
+  if (floorMatch && floorMatch[1] === PNU && floorMatch[2] === "2") {
+    return send(res, 200, { data: floorData("2", bigHistory), meta: META });
   }
   if (floorMatch && floorMatch[1] === EXAMPLE_PNU && floorMatch[2] === "1") {
     return send(res, 200, { data: { ...floorData("1"), pnu: EXAMPLE_PNU }, meta: META });

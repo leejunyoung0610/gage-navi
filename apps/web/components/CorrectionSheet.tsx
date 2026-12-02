@@ -14,6 +14,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 
 import { CorrectionError, submitCorrection, type CorrectionIn } from "@/lib/place";
+import { correctionChoices, type CorrectionChoice, type TimelineRecord } from "@/lib/timeline";
 
 /** 정정 요청 본문 검증 (docs/30 §2 `corrections`: 메시지 1~1,000자) */
 export const MESSAGE_MAX_LENGTH = 1000;
@@ -27,7 +28,9 @@ const KINDS: { value: CorrectionIn["kind"]; label: string }[] = [
 
 const TEXT = {
   title: "정보 정정 요청",
-  recordNote: "고른 기록에 대한 요청이에요.",
+  recordLabel: "어느 기록인가요?",
+  wholeFloor: "특정 기록이 아니에요(이 층 전체)",
+  wholePlace: "특정 기록이 아니에요(이 필지 전체)",
   privacy:
     "연락처 같은 개인정보는 적지 말아 주세요. 답장은 드리지 않고, 확인한 뒤 화면에 반영해요.",
   messageLabel: "무엇이 잘못됐나요?",
@@ -41,11 +44,7 @@ const TEXT = {
   failed: "요청을 보내지 못했어요. 잠시 후 다시 시도해 주세요.",
 } as const;
 
-interface Target {
-  recordId: number | null;
-}
-
-type Open = (recordId?: number) => void;
+type Open = () => void;
 const CorrectionContext = createContext<Open | null>(null);
 
 /** 정정 요청 시트를 여는 함수. 시트 밖(제공자 없음)에서는 `null` — 버튼을 그리지 않는다 */
@@ -53,31 +52,44 @@ export function useCorrection(): Open | null {
   return useContext(CorrectionContext);
 }
 
-/** 이 필지(·층)의 정정 요청 시트를 아래 컴포넌트에 연결한다 (docs/40 §4.4-6) */
+/**
+ * 이 필지(·층)의 정정 요청 시트를 아래 컴포넌트에 연결한다 (docs/40 §4.4-6).
+ * `records`는 시트의 "어느 기록인가요?" 항목 — 목록과 같은 순서의 이 페이지 기록 전부(T-108).
+ * 목록에 넘기는 배열과 같은 것을 넘긴다(서버 페이로드에서 한 번만 실린다). 글자는 시트를 열 때 만든다
+ */
 export function CorrectionProvider({
   pnu,
   floor,
+  records,
+  dataAsOf,
   children,
 }: {
   pnu: string;
   floor: string | null;
+  records: readonly TimelineRecord[];
+  dataAsOf: string;
   children: ReactNode;
 }) {
-  const [target, setTarget] = useState<Target | null>(null);
+  const [isOpen, setOpen] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
-  const open = useCallback<Open>((recordId) => {
+  const open = useCallback<Open>(() => {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setTarget({ recordId: recordId ?? null });
+    setOpen(true);
   }, []);
   const close = useCallback(() => {
-    setTarget(null);
+    setOpen(false);
     opener.current?.focus();
   }, []);
   return (
     <CorrectionContext.Provider value={open}>
       {children}
-      {target && (
-        <CorrectionSheet pnu={pnu} floor={floor} recordId={target.recordId} onClose={close} />
+      {isOpen && (
+        <CorrectionSheet
+          pnu={pnu}
+          floor={floor}
+          choices={correctionChoices(records, dataAsOf)}
+          onClose={close}
+        />
       )}
     </CorrectionContext.Provider>
   );
@@ -99,6 +111,8 @@ export function CorrectionButton() {
 }
 
 interface FormValues {
+  /** 고른 기록의 `record_id`, 빈 문자열이면 특정 기록이 아님 */
+  recordId: string;
   kind: CorrectionIn["kind"];
   message: string;
 }
@@ -108,15 +122,16 @@ type Status = "editing" | "done" | "rate_limited" | "failed";
 function CorrectionSheet({
   pnu,
   floor,
-  recordId,
+  choices,
   onClose,
 }: {
   pnu: string;
   floor: string | null;
-  recordId: number | null;
+  choices: readonly CorrectionChoice[];
   onClose: () => void;
 }) {
   const titleId = useId();
+  const recordSelectId = useId();
   const messageId = useId();
   const errorId = useId();
   const panel = useRef<HTMLDivElement>(null);
@@ -125,7 +140,7 @@ function CorrectionSheet({
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<FormValues>({ defaultValues: { kind: "wrong_info", message: "" } });
+  } = useForm<FormValues>({ defaultValues: { recordId: "", kind: "wrong_info", message: "" } });
 
   useEffect(() => {
     panel.current?.focus();
@@ -140,7 +155,7 @@ function CorrectionSheet({
     const body: CorrectionIn = { kind: values.kind, message: values.message.trim() };
     // 층 페이지에서 고른 기록이면 층·기록을 함께 보낸다. 층 미상 기록은 층 없이 기록만
     if (floor !== null) body.floor = floor;
-    if (recordId !== null) body.record_id = recordId;
+    if (values.recordId !== "") body.record_id = Number(values.recordId);
     try {
       await submitCorrection(pnu, body);
       setStatus("done");
@@ -178,7 +193,25 @@ function CorrectionSheet({
           </p>
         ) : (
           <form className="mt-3 space-y-3" noValidate onSubmit={handleSubmit(onSubmit)}>
-            {recordId !== null && <p className="text-muted text-sm">{TEXT.recordNote}</p>}
+            {choices.length > 0 && (
+              <div>
+                <label htmlFor={recordSelectId} className="font-bold">
+                  {TEXT.recordLabel}
+                </label>
+                <select
+                  id={recordSelectId}
+                  className="border-line min-h-touch mt-1 w-full rounded-lg border bg-white px-2"
+                  {...register("recordId")}
+                >
+                  <option value="">{floor === null ? TEXT.wholePlace : TEXT.wholeFloor}</option>
+                  {choices.map((choice) => (
+                    <option key={choice.recordId} value={String(choice.recordId)}>
+                      {choice.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <fieldset>
               <legend className="font-bold">요청 종류</legend>
               {KINDS.map((kind) => (
