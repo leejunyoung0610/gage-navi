@@ -3,6 +3,7 @@
 import logging
 import re
 from collections.abc import Iterator
+from urllib.parse import quote, quote_plus
 
 import pytest
 from fastapi.testclient import TestClient
@@ -215,7 +216,12 @@ def test_search_keyword_is_not_logged(
     result: JusoPage | Exception,
 ) -> None:
     juso.result = result
-    marker = "검색어표식7391"
+    # 표식에 숫자를 쓰지 않는다. 로그 레코드의 시간 필드(`created`·`relativeCreated`·`msecs`)나
+    # 요청 ID(숫자·대문자)에 같은 숫자열이 우연히 들어가 실패했다(T-122). 영문 소문자 부분은
+    # 숫자·대문자·`e`(지수 표기)가 없어 그런 값에 나올 수 없고, URL 인코딩해도 그대로 남는다.
+    token = "zqxkw"
+    assert not set(token) & set("0123456789ABCDEFGHJKMNPQRSTVWXYZe")
+    marker = f"검색어표식{token}"
     with caplog.at_level(logging.DEBUG):
         client.get(URL, params={"q": f"{marker} 가상로 12"})
 
@@ -231,7 +237,9 @@ def test_search_keyword_is_not_logged(
         for record in caplog.records
         if not record.name.startswith("httpx2")
     )
-    assert marker not in logged and "7391" not in logged
+    assert marker not in logged
+    assert quote(marker) not in logged and quote_plus(marker) not in logged
+    assert token not in logged
 
 
 def test_settings_repr_hides_key(monkeypatch: pytest.MonkeyPatch) -> None:
