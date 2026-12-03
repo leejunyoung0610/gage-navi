@@ -272,6 +272,40 @@
   - 검증된 스냅샷이 없으면 `count_basis`와 모든 `counts`가 `null`
 - 호출 제한은 조회와 같고(120회/분), `Cache-Control: public, max-age=300`. DB 오류는 503 `SERVICE_UNAVAILABLE`
 
+### `GET /api/v1/stats/biz-categories?parent=11`
+홈(docs/40 §4.1)의 업종 탭·시트 업종 구역(T-119, 2026-12-03). 정의는 docs/10 §7.6(사전 등록)
+```json
+{"data": {
+  "parent": "11", "method_version": "2026.10.1", "evidence_key": "docs/10 §7.6",
+  "rate_basis": {"snapshot_label": "2026-10", "as_of": "2026-10-07",
+                 "closure_cohort_from": "2005-01-01", "closure_cohort_to": "2023-10-08",
+                 "survival_cohort_from": "2005-01-01", "survival_cohort_to": "2026-10-07",
+                 "excluded_floor_scales": ["large"], "min_n": 200},
+  "count_basis": {"data_as_of": "2026-10-07", "recent_from": "2016-10-08"},
+  "region_codes": ["11110", "11140"],
+  "categories": [
+    {"name": "한식", "featured": true, "is_other": false, "rare_recent": false,
+     "closure_rate": {"status": "ok", "n": 80000, "rate": "0.3000", "ci": ["0.2970", "0.3030"],
+                      "opened_year_min": 2005, "opened_year_max": 2023},
+     "survival": {"status": "ok", "n": 100000, "median_days": 2000, "ci_days": [1950, 2050],
+                  "opened_year_min": 2005, "opened_year_max": 2026},
+     "open_now": {"seoul": 30000, "by_region": {"11110": 1200, "11140": 1300}}}
+  ]
+ },
+ "meta": {"request_id": "01J…"}}
+```
+(값은 형식 설명용이다)
+- `parent`는 `11`(서울)만 지원한다. 그 밖의 값은 422 `VALIDATION_ERROR`(`details.fields.parent` = `"unsupported_value"`)
+- `categories`: 이력에 보이는 기록 `H`(docs/10 §7.5)에 1건 이상 있는 업태(원문 이름 그대로, 빈 업태 없음). **화면에 그릴 순서 그대로**다 — `featured = true`(상위 칩) 최대 5개가 서울 지금 영업 중 수 많은 순(같으면 이름 코드 포인트 순, `기타` 제외), 그 뒤 나머지(`featured = false`, "더 보기")가 이름 코드 포인트 순. 폐업률·생존 기간 순으로 줄 세우지 않고 순위·점수 필드가 없다(ADR-005)
+  - `is_other`: 이름이 정확히 `기타`(화면 "원천 분류상 기타예요"). `rare_recent`: `H` 중 `recent_from`(데이터 기준일 − 3,652일) 이후 개업이 그 업태 기록의 1% 미만(화면 각주)
+- `closure_rate`(3년 내 폐업률)·`survival`(절반이 닫기까지 기간): 최신 모형 카드의 `by_biz_category`에서 읽는다. 서울 전체 값이다
+  - `closure_rate.status` = `ok` / `insufficient_sample`(n < 200) / `excluded_from_base_rate`(편의점 — 화면 "기준율 통계에서 빼는 업태예요"). `ok`가 아니면 `rate`·`ci`·개업연도가 `null`이고 `n`만 있다(편의점은 0)
+  - `survival.status` = `ok` / `not_reached`(생존이 50% 아래로 내려가지 않음 — 화면 "아직 절반이 닫히지 않았어요", `median_days` `null`, 개업연도는 있다) / `insufficient_sample` / `excluded_from_base_rate`. `ci_days`는 `[아래, 위]` 일수, 끝을 구할 수 없으면 그 끝이 `null`(화면 "구할 수 없음")
+  - 카드에 없는 업태(코호트 기록이 없음)는 `n` 0, `insufficient_sample`
+  - 모형 카드가 없거나 `by_biz_category`가 없으면 `rate_basis`와 모든 `closure_rate`·`survival`이 `null`
+- `open_now`(지금 영업 중 수): 요청 때 `H` 중 `status='open'`을 센다(docs/10 §7.5 셈과 같은 규칙). `by_region`은 `region_codes`(서울 자치구 25곳, `code` 오름차순)의 모든 구를 담고(0 포함) **구 값의 합 = `seoul`**. 인허가 기록을 센 사실 값이고 순위·밀집도 필드가 없다(docs/00 §5.2 예외). 검증된 스냅샷이 없으면 `count_basis`와 모든 `open_now`·`rare_recent`가 `null`이고 `featured`는 모두 `false`
+- 호출 제한은 조회와 같고(120회/분), `Cache-Control: public, max-age=300`. DB 오류는 503 `SERVICE_UNAVAILABLE`
+
 ### `GET /api/v1/sitemap/sigungu`
 웹 사이트맵 색인(docs/40 §9) 데이터. 사이트맵에 넣을 층 페이지 — `floor_summary.record_count ≥ 2`인 층 — 이 있는 시군구(PNU 앞 5자리)와 층 수(T-035, 2026-10-19 사용자 결정)
 ```json
