@@ -105,7 +105,7 @@ test.describe("1280px", () => {
     await expect(table.getByRole("row")).toHaveCount(27); // 머리 줄 + 서울 + 25개 구
     await expect(map).toHaveCount(0);
 
-    await page.getByRole("link", { name: "동네" }).click();
+    await page.getByRole("link", { name: "폐업률", exact: true }).click();
     await expect(page).toHaveURL(/tab=area/);
     await expect(page).toHaveURL(/view=table/);
     await expect(panel.getByRole("heading", { name: "서울 전체의 3년 내 폐업률" })).toBeVisible();
