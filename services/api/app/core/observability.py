@@ -10,6 +10,7 @@
 
 import logging
 import os
+import re
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -58,16 +59,39 @@ def scrub_event(event: dict[str, Any], _hint: Any = None) -> dict[str, Any]:
     breadcrumbs = event.get("breadcrumbs")
     values = breadcrumbs.get("values") if isinstance(breadcrumbs, dict) else breadcrumbs
     if isinstance(values, list):
-        for crumb in values:
-            if isinstance(crumb, dict):
-                scrub_breadcrumb(crumb)
+        crumbs = [c for c in values if not isinstance(c, dict) or scrub_breadcrumb(c) is not None]
+        if isinstance(breadcrumbs, dict):
+            breadcrumbs["values"] = crumbs
+        else:
+            event["breadcrumbs"] = crumbs
+    logentry = event.get("logentry")
+    if isinstance(logentry, dict):
+        for key in ("message", "formatted"):
+            if isinstance(logentry.get(key), str):
+                logentry[key] = _QUERY_IN_TEXT.sub("", logentry[key])
+        params = logentry.get("params")
+        if isinstance(params, list):
+            logentry["params"] = [
+                _QUERY_IN_TEXT.sub("", v) if isinstance(v, str) else v for v in params
+            ]
     request_id = current_request_id()
     if request_id:
         event.setdefault("tags", {})["request_id"] = request_id
     return event
 
 
-def scrub_breadcrumb(crumb: dict[str, Any], _hint: Any = None) -> dict[str, Any]:
+# 로그 줄 속 URL의 쿼리스트링(`/path?q=…`, `…?keyword=…`) — `?`부터 공백·따옴표 전까지
+_QUERY_IN_TEXT = re.compile(r"\?[^\s\"']*")
+# 브레드크럼으로 남기지 않는 로거: uvicorn 접속 로그는 경로·쿼리·클라이언트를 담는다
+# (`app.core.logging`이 쿼리·IP를 지우지만, 필터가 빠진 설정에서도 새지 않게 통째로 뺀다)
+_DROP_BREADCRUMB_LOGGERS = ("uvicorn.access",)
+
+
+def scrub_breadcrumb(crumb: dict[str, Any], _hint: Any = None) -> dict[str, Any] | None:
+    if crumb.get("category") in _DROP_BREADCRUMB_LOGGERS:
+        return None
+    if isinstance(crumb.get("message"), str):
+        crumb["message"] = _QUERY_IN_TEXT.sub("", crumb["message"])
     data = crumb.get("data")
     if isinstance(data, dict):
         for key in _BREADCRUMB_DROP:
