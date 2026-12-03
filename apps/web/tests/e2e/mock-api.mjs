@@ -289,6 +289,91 @@ const searchMatch = {
   ),
 };
 
+// 구별 지표(T-121, docs/30 `GET /stats/regions`). 구 코드·이름은 지도 칸 배치용이고 숫자는 모두 가상 예시다.
+// 반올림 각주(표시 상한이 서울과 같게 보임), 표본이 적어요, 폐업 처리 몰린 날 제외 수를 하나씩 넣었다
+const SIGUNGU = [
+  ["11110", "종로구"],
+  ["11140", "중구"],
+  ["11170", "용산구"],
+  ["11200", "성동구"],
+  ["11215", "광진구"],
+  ["11230", "동대문구"],
+  ["11260", "중랑구"],
+  ["11290", "성북구"],
+  ["11305", "강북구"],
+  ["11320", "도봉구"],
+  ["11350", "노원구"],
+  ["11380", "은평구"],
+  ["11410", "서대문구"],
+  ["11440", "마포구"],
+  ["11470", "양천구"],
+  ["11500", "강서구"],
+  ["11530", "구로구"],
+  ["11545", "금천구"],
+  ["11560", "영등포구"],
+  ["11590", "동작구"],
+  ["11620", "관악구"],
+  ["11650", "서초구"],
+  ["11680", "강남구"],
+  ["11710", "송파구"],
+  ["11740", "강동구"],
+];
+const regionRate = (i) => {
+  if (i === 4) return { status: "insufficient_sample", n: 150, rate: null, ci: null, band: null };
+  // 서울 가상 값 0.3512(35.1%). i === 9는 상한 0.3514 → 표시 35.1%로 같게 보인다
+  if (i === 9)
+    return { status: "ok", n: 9000, rate: "0.3401", ci: ["0.3288", "0.3514"], band: "lower" };
+  const band = ["lower", "similar", "higher"][i % 3];
+  const rate = band === "lower" ? 0.3 + i * 0.001 : band === "similar" ? 0.35 : 0.4 + i * 0.001;
+  const fmt = (x) => x.toFixed(4);
+  return {
+    status: "ok",
+    n: 8000 + i,
+    rate: fmt(rate),
+    ci: [fmt(rate - 0.01), fmt(rate + 0.01)],
+    band,
+  };
+};
+const regionCounts = (i) => ({
+  records: 20000 + i * 100,
+  open_now: 3000 + i * 10,
+  opened_in_month: 40 + i,
+  closed_in_month: 30 + i,
+  closed_bulk_excluded: i === 0 ? 2 : 0,
+});
+const sum = (key) => SIGUNGU.reduce((acc, _, i) => acc + regionCounts(i)[key], 0);
+const regions = {
+  level: "sigungu",
+  parent: "11",
+  method_version: "2026.10.1",
+  evidence_key: "docs/10 §7.5",
+  closure_rate_basis: {
+    snapshot_label: "2026-10",
+    as_of: "2026-10-07",
+    cohort_from: "2005-01-01",
+    cohort_to: "2023-10-08",
+    excluded_floor_scales: ["large"],
+    min_n: 200,
+  },
+  count_basis: { data_as_of: "2026-10-07", month: "2026-09" },
+  seoul: {
+    code: "11",
+    name: "서울특별시",
+    closure_rate: { status: "ok", n: 222222, rate: "0.3512", ci: ["0.3492", "0.3532"], band: null },
+    counts: Object.fromEntries(
+      ["records", "open_now", "opened_in_month", "closed_in_month", "closed_bulk_excluded"].map(
+        (key) => [key, sum(key)],
+      ),
+    ),
+  },
+  regions: SIGUNGU.map(([code, name], i) => ({
+    code,
+    name,
+    closure_rate: regionRate(i),
+    counts: regionCounts(i),
+  })),
+};
+
 function send(res, status, body) {
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
@@ -372,6 +457,9 @@ createServer((req, res) => {
       },
       meta: { request_id: META.request_id },
     });
+  }
+  if (path === "/api/v1/stats/regions") {
+    return send(res, 200, { data: regions, meta: { request_id: META.request_id } });
   }
   const floorMatch = /^\/api\/v1\/places\/(\d{19})\/floors\/([^/]+)$/.exec(path);
   if (floorMatch && floorMatch[1] === PNU && ["B1", "1"].includes(floorMatch[2])) {

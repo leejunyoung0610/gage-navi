@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 test("헤더 메뉴와 푸터 안내가 있어요 (docs/40 §3)", async ({ page }) => {
+  // 헤더 메뉴는 1024px 이상에서만 보인다 — 모바일은 하단 탭(T-121)
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   const menu = page.getByRole("navigation", { name: "주 메뉴" });
   await expect(menu.getByRole("link")).toHaveText(["자리 이력", "데이터와 방법"]);
