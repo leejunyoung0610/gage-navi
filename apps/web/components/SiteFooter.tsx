@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-// docs/40 §3: 데이터 출처(공고 기관은 정책자금 모듈 재개 때, ADR-030), 방법론 링크, 대행·수수료 없음, 정정 요청 안내, 개인정보 안내
+// docs/40 §3: 데이터 출처(공고 기관은 정책자금 모듈 재개 때, ADR-030), 방법론 링크, 대행·수수료 없음, 정정 요청 안내, 개인정보 안내, 이용약관(T-105)
 export function SiteFooter() {
   return (
     <footer className="border-line bg-surface text-muted mt-12 border-t">
@@ -16,6 +16,11 @@ export function SiteFooter() {
         <p>
           <Link href="/privacy" className="min-h-touch inline-flex items-center underline">
             개인정보 안내
+          </Link>
+        </p>
+        <p>
+          <Link href="/terms" className="min-h-touch inline-flex items-center underline">
+            이용약관
           </Link>
         </p>
       </div>
