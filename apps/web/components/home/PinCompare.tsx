@@ -73,17 +73,20 @@ export function PinList({
       <ol className="mt-2 grid gap-2 lg:grid-cols-3">
         {items.map((item) => (
           <li key={item.code} className="bg-raised border-line rounded-lg border p-2">
-            <p className="font-semibold">{item.name}</p>
+            {/* 이름 줄에 빼기 링크를 함께 둬 좁은 시트에서 높이를 줄인다(결정 8) */}
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-semibold">{item.name}</p>
+              <Link
+                href={unpinHref(state, item.code)}
+                className={`${LINK} -my-2.5`}
+                aria-label={`${item.name} ${PIN_TEXT.remove}`}
+              >
+                빼기
+              </Link>
+            </div>
             <p>
               <RateText closure={item.closure_rate} seoul={data.seoul.closure_rate} compact />
             </p>
-            <Link
-              href={unpinHref(state, item.code)}
-              className={LINK}
-              aria-label={`${item.name} ${PIN_TEXT.remove}`}
-            >
-              빼기
-            </Link>
           </li>
         ))}
       </ol>

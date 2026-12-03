@@ -129,6 +129,48 @@ test.describe("터치 기기 (pointer: coarse)", () => {
   });
 });
 
+test.describe("360px 터치 기기 (결정 8)", () => {
+  test.use({ viewport: { width: 360, height: 740 } });
+
+  test("시트에서 담기·빼기, 3곳을 담아도 시트가 넘치지 않아요(스크린샷)", async ({
+    page,
+  }, testInfo) => {
+    await page.goto("/?gu=11440");
+    const sheet = page.locator("section[aria-labelledby='sheet-title']");
+    // 시트에서 담기
+    await sheet.getByRole("link", { name: "마포구 비교에 담기" }).click();
+    await expect(page).toHaveURL(/\/\?gu=11440&pin=11440$/);
+
+    // 3곳을 담고, 담지 않은 구를 고른 상태(안내 문구까지 나오는 가장 긴 접힘)
+    await page.goto("/?gu=11200&pin=11440&pin=11110&pin=11140");
+    const list = sheet.getByRole("region", { name: "담은 구 나란히 보기" });
+    await expect(list.getByRole("listitem")).toHaveCount(3);
+    await expect(sheet.getByText(/^비교는 3곳까지 담을 수 있어요/)).toBeVisible();
+
+    const viewport = page.viewportSize()!;
+    const box = (await sheet.boundingBox())!;
+    const bar = (await page.getByRole("navigation", { name: "하단 탭" }).boundingBox())!;
+    expect(box.height).toBeLessThanOrEqual(viewport.height * 0.75 + 1); // max-h 75dvh
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(bar.y + 1); // 하단 탭에 가리지 않는다
+    const overflowX = await sheet.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflowX).toBeLessThanOrEqual(0);
+    const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+    // 스크린샷은 test-results/(커밋하지 않음)에 남기고 보고서에도 붙인다
+    const shot = testInfo.outputPath("360px-3곳-시트.png");
+    await page.screenshot({ path: shot });
+    await testInfo.attach("360px-3곳-시트", { path: shot, contentType: "image/png" });
+
+    // 시트에서 빼기 — 나머지 순서는 그대로
+    await list.getByRole("link", { name: "종로구 비교에서 빼기" }).click();
+    await expect(page).toHaveURL(/\/\?gu=11200&pin=11440&pin=11140$/);
+  });
+});
+
 test.describe("JS 없이", () => {
   test.use({ javaScriptEnabled: false, viewport: { width: 1280, height: 800 } });
 
