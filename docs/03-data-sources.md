@@ -124,3 +124,4 @@ HWP / HWPX / PDF. 변환 방식은 docs/20 §10.2, T-051S 스파이크로 확정
 | 공고 수집·변경 감지 | 매일 09:00, 18:00 | `jobs.collect_announcements` |
 | 정정 요청 메시지 삭제(처리 후 1년)·웹 재생성 재시도·열린 요청 집계(T-115) | 매일 1회 (T-023, 운영 cron은 T-081) | `jobs.correction_maintenance` |
 | 잘못 숨긴 기록 되돌리기(T-115) | 필요할 때 사람이 실행(cron 아님) | `jobs.unsuppress_record` |
+| 웹 장애 감지(T-128) | 5분마다 (VM cron, 컨테이너 없음) | `deploy/check-web.sh` |
