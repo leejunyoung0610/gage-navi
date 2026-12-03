@@ -41,6 +41,7 @@ from app.address.search_match import (
     measure,
 )
 from app.core.db import get_engine
+from app.core.snapshot import CURRENT_SNAPSHOTS_SQL
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_OUT = REPO_ROOT / "reports" / "search_match.md"  # jobs.render_search_match가 쓴다
@@ -57,10 +58,7 @@ SELECT license_type, mgmt_no, road_addr, jibun_addr, pnu, sigungu_code,
        extract(year FROM opened_on)::int
 FROM license_record WHERE license_type = :license_type AND mgmt_no = ANY(:mgmt_nos)
 """
-_SNAPSHOTS = """
-SELECT DISTINCT ON (license_type) license_type, id FROM data_snapshot
-WHERE status = 'validated' ORDER BY license_type, id DESC
-"""
+_SNAPSHOTS = f"SELECT license_type, id FROM ({CURRENT_SNAPSHOTS_SQL}) current_snapshot"
 
 
 async def load(

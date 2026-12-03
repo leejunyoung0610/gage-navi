@@ -9,18 +9,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from app.core.config import get_settings
+from app.core.snapshot import AS_OF_SQL
 
 PING_TIMEOUT_SECONDS = 3.0
 DISPLAY_TZ = ZoneInfo("Asia/Seoul")
 
-# 정규화까지 통과한 종류별 최신 스냅샷의 데이터 기준 시각 중 가장 이른 값 (docs/30 §2)
-_LOCATION_SNAPSHOT = """
-SELECT min(source_updated_max) FROM (
-  SELECT DISTINCT ON (license_type) source_updated_max
-  FROM data_snapshot WHERE status = 'validated'
-  ORDER BY license_type, id DESC
-) latest
-"""
+# 현재 스냅샷의 기준일 (docs/30 §2) — 고르는 규칙은 app/core/snapshot.py 한 곳
+_LOCATION_SNAPSHOT = AS_OF_SQL
 
 
 class DatabaseNotConfiguredError(RuntimeError):

@@ -17,6 +17,7 @@ from app.address.search_match import SearchMatchPayload
 from app.core.db import get_engine
 from app.core.errors import ApiError, ErrorCode, ErrorResponse
 from app.core.request_id import current_request_id
+from app.core.snapshot import current_card_sql
 from app.location.places.queries import PlaceReader
 from app.location.stats.card import ModelCardPayload
 
@@ -29,10 +30,7 @@ QUERY_TIMEOUT_SECONDS = 5.0
 UNAVAILABLE_MESSAGE = "서비스에 일시적인 문제가 있어요. 잠시 후 다시 시도해 주세요."
 
 # 기준율 카드와 같은 카드: W0 재현 카드가 아닌 것 중 가장 최근 (docs/30 `base_rate`)
-_LATEST_CARD = """
-SELECT method_version, payload FROM model_card
-WHERE method_version <> 'w0' ORDER BY id DESC LIMIT 1
-"""
+_LATEST_CARD = current_card_sql("method_version, payload")  # app/core/snapshot.py
 _LATEST_SEARCH_MATCH = "SELECT payload FROM search_match_result ORDER BY id DESC LIMIT 1"
 
 # 홈의 데이터 규모 (docs/30 `coverage`, T-107): 이력에 보이는 기록 `H`(docs/10 §7.1)의

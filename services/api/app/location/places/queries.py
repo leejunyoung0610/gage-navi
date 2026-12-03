@@ -11,20 +11,14 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.db import DISPLAY_TZ, get_engine
+from app.core.snapshot import AS_OF_SQL, current_card_sql
 from app.location.history.build import SINCE
 from app.location.places.build import SEOUL_SCOPE, FloorScale, RateRow, Record
 
 QUERY_TIMEOUT_SECONDS = 5.0
 
-# 이력 기준일: 정규화를 통과한 종류별 최신 스냅샷의 데이터 기준 시각 중 가장 이른 값
-# (`jobs.build_history`의 기본 기준일, docs/10 §7.1)
-_AS_OF = """
-SELECT min(source_updated_max) FROM (
-  SELECT DISTINCT ON (license_type) source_updated_max
-  FROM data_snapshot WHERE status = 'validated'
-  ORDER BY license_type, id DESC
-) latest
-"""
+# 이력 기준일 (`jobs.build_history`의 기본 기준일, docs/10 §7.1) — app/core/snapshot.py
+_AS_OF = AS_OF_SQL
 
 _PARCEL = """
 SELECT jibun_label, road_addr, ST_Y(geom) AS lat, ST_X(geom) AS lng, floors
@@ -73,10 +67,8 @@ SELECT EXISTS (
 )
 """
 
-_LATEST_CARD = """
-SELECT snapshot_label, method_version, payload -> 'by_floor_scale'
-FROM model_card WHERE method_version <> 'w0' ORDER BY id DESC LIMIT 1
-"""
+# 현재 모형 카드 (되돌린 달의 카드는 고르지 않는다 — app/core/snapshot.py)
+_LATEST_CARD = current_card_sql("snapshot_label, method_version, payload -> 'by_floor_scale'")
 
 _RATES = """
 SELECT scope_code, prior_bucket, n, rate, ci_low, ci_high FROM base_rate

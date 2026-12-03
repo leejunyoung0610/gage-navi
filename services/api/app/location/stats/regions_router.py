@@ -20,6 +20,7 @@ from app.core.db import get_engine
 from app.core.errors import ApiError, ErrorCode, ErrorResponse
 from app.core.ratelimit import limit_lookup
 from app.core.request_id import current_request_id
+from app.core.snapshot import current_card_sql
 from app.location.history.build import METHOD_VERSION
 from app.location.places.queries import PlaceReader
 from app.location.stats.base_rate import MIN_DISPLAY_N
@@ -43,10 +44,7 @@ ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
     503: {"model": ErrorResponse},
 }
 
-_LATEST_CARD = """
-SELECT method_version, payload FROM model_card
-WHERE method_version <> 'w0' ORDER BY id DESC LIMIT 1
-"""
+_LATEST_CARD = current_card_sql("method_version, payload")  # app/core/snapshot.py
 _REGION_NAMES = """
 SELECT DISTINCT ON (left(code, 5)) left(code, 5), sigungu FROM legal_dong
 WHERE NOT abolished AND code LIKE '11%' AND sigungu IS NOT NULL ORDER BY left(code, 5), code

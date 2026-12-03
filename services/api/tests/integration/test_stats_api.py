@@ -93,7 +93,14 @@ def test_latest_non_w0_card_and_latest_search_match(
     _execute(
         migrated_db_url,
         [
-            ("TRUNCATE model_card, search_match_result", {}),
+            ("TRUNCATE model_card, search_match_result, data_snapshot CASCADE", {}),
+            # 현재 스냅샷의 달(2026-10) 이하 카드 중 가장 늦은 달을 고른다(app/core/snapshot.py)
+            (
+                "INSERT INTO data_snapshot (source, license_type, row_count, status, "
+                "source_updated_max) VALUES ('license_file', 'general_restaurant', 1, "
+                "'validated', TIMESTAMPTZ '2026-10-07 22:00:00+09')",
+                {},
+            ),
             (insert, {"label": "2026-09", "method": "2026.10.1", "payload": _card("2026-09")}),
             (insert, {"label": "2026-10", "method": "2026.10.1", "payload": _card("2026-10")}),
             # W0 재현 카드는 더 최근이어도 쓰지 않는다

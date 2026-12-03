@@ -13,6 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.core.db import DISPLAY_TZ
+from app.core.snapshot import AS_OF_SQL
 from app.location.history.build import (
     METHOD_VERSION,
     PRIOR,
@@ -62,14 +63,8 @@ WHERE r.pnu IS NOT NULL
 _RECORDS_OF_PARCEL = _RECORDS + "  AND r.pnu = :pnu\n"
 # 전체 빌드와 필지 재계산이 동시에 같은 행을 지우고 쓰지 않게 한다 (트랜잭션 끝에 풀린다)
 _LOCK = "SELECT pg_advisory_xact_lock(hashtext('build_history'))"
-# 정규화까지 통과한 종류별 최신 스냅샷의 데이터 기준 시각 중 가장 이른 값 (docs/10 §7.1)
-_AS_OF = """
-SELECT min(source_updated_max) FROM (
-  SELECT DISTINCT ON (license_type) source_updated_max
-  FROM data_snapshot WHERE status = 'validated'
-  ORDER BY license_type, id DESC
-) latest
-"""
+# 현재 스냅샷의 기준일 (docs/10 §7.1) — app/core/snapshot.py
+_AS_OF = AS_OF_SQL
 _PARCEL_STAGING = """
 CREATE TEMP TABLE parcel_staging (
   pnu TEXT, legal_dong_code TEXT, jibun_label TEXT, road_addr TEXT, geom_ewkt TEXT,

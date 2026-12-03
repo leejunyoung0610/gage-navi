@@ -27,6 +27,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--mode", choices=("full",), required=True)
     parser.add_argument("--type", dest="license_type", choices=LICENSE_TYPES, required=True)
     parser.add_argument("--file", type=Path, required=True, help="원천 CSV 경로")
+    parser.add_argument(
+        "--reapply",
+        action="store_true",
+        help="되돌린(rolled_back) 스냅샷과 같은 파일을 새 스냅샷으로 다시 적재한다 (T-114)",
+    )
     return parser
 
 
@@ -47,10 +52,10 @@ def summary(result: IngestResult, license_type: str, seconds: float) -> dict[str
     }
 
 
-async def run(license_type: str, path: Path) -> IngestResult:
+async def run(license_type: str, path: Path, reapply: bool = False) -> IngestResult:
     engine = get_engine()
     try:
-        return await ingest_file(engine, license_type, path)
+        return await ingest_file(engine, license_type, path, reapply=reapply)
     finally:
         await engine.dispose()
 
@@ -59,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     started = time.perf_counter()
     try:
-        result = asyncio.run(run(args.license_type, args.file))
+        result = asyncio.run(run(args.license_type, args.file, args.reapply))
     except (LicenseFileError, FileNotFoundError) as exc:
         print(f"적재 실패: {exc}", file=sys.stderr)
         return 1
