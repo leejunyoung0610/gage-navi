@@ -364,7 +364,7 @@ deploy/job.sh correction_maintenance
 
 다음 날 `~/gage-navi-backup.log`와 `~/gage-navi-jobs.log`에 cron이 돈 줄이 하나씩 있는지 본다.
 
-웹 장애 감지(T-128)는 운영 웹 주소가 정해진 뒤 `.env`에 `WEB_CHECK_URLS`(홈과 층 페이지 하나, 최종 https 주소, 쉼표 구분)를 넣고 `deploy/check-web.sh`를 손으로 한 번 돌린다 — 주소마다 `check-web ok <경로>`. 그 뒤 5분마다 `~/gage-navi-web-check.log`에 줄이 쌓인다.
+웹 장애 감지(T-128)는 운영 웹 주소가 정해진 뒤 `.env`에 `WEB_CHECK_URLS`(웹 홈, 층 페이지 하나, 공개 API `https://<API 도메인>/api/v1/health` — 모두 최종 https 주소, 쉼표 구분. API도 localhost가 아니라 Caddy·TLS를 거치는 공개 주소로 넣어 인증서 문제까지 잡는다)를 넣고 `deploy/check-web.sh`를 손으로 한 번 돌린다 — 주소마다 `check-web ok <경로>`. 그 뒤 5분마다 `~/gage-navi-web-check.log`에 줄이 쌓인다.
 
 ## 12. 백업에서 복원 1회
 
@@ -469,7 +469,7 @@ dc run --rm -T api python -c "from jobs.correction_maintenance import Maintenanc
 dc run --rm -T api python -c "from app.core.observability import init_sentry; init_sentry(); import sentry_sdk; sentry_sdk.capture_message('api error INTERNAL (경보 시험)', level='error'); sentry_sdk.flush()"   # 규칙 A 메일
 ```
 
-웹 장애 감지(T-128): `.env`의 `WEB_CHECK_URLS` 끝에 `,https://<웹 도메인>/no-such-page`를 잠시 더하고 `deploy/check-web.sh`를 돌린다 — 약 40초 뒤 `check-web fail /no-such-page http_404`와 규칙 A 메일. 확인 뒤 그 주소를 빼고 이슈를 지운다.
+웹 장애 감지(T-128): `.env`의 `WEB_CHECK_URLS` 끝에 `,https://<웹 도메인>/no-such-page`를 잠시 더하고 `deploy/check-web.sh`를 돌린다 — 약 40초 뒤 `check-web fail /no-such-page http_404`와 규칙 A 메일(한 번에 최악 150초 = 주소 3개 × 50초, 시험 주소를 더하면 그만큼 늘어난다). 확인 뒤 그 주소를 빼고 이슈를 지운다.
 
 백업 모니터는 `BACKUP_RCLONE_REMOTE=`를 비우고 `deploy/monitor-backup.sh`를 두 번 돌려 실패 2번 → 이슈·메일을 본 뒤, 바른 값으로 한 번 돌려 회복시킨다.
 

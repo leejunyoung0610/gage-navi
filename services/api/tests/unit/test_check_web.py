@@ -39,6 +39,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
         elif path == "/error":
             self.send_response(500)
+        elif path == "/api/v1/health":
+            self.send_response(503)  # DB가 안 될 때의 헬스 응답
         else:
             self.send_response(404)
         self.send_header("Content-Length", "2")
@@ -136,6 +138,20 @@ def test_connection_refused_is_connect(tmp_path: Path) -> None:
     assert calls == [sent("/", "connect")]
 
 
+def test_tls_failure_is_tls(tmp_path: Path, server: str) -> None:
+    """https로 TLS가 아닌 서버에 붙으면(인증서·TLS 문제) `tls`."""
+    proc, calls = run(tmp_path, server.replace("http://", "https://") + "/api/v1/health")
+    assert proc.returncode == 1
+    assert calls == [sent("/api/v1/health", "tls")]
+
+
+def test_api_health_unavailable_is_http_503(tmp_path: Path, server: str) -> None:
+    proc, calls = run(tmp_path, f"{server}/, {server}/api/v1/health")
+    assert proc.returncode == 1
+    assert proc.stdout.splitlines() == ["check-web ok /", "check-web fail /api/v1/health http_503"]
+    assert calls == [sent("/api/v1/health", "http_503")]
+
+
 def test_recovers_on_retry_sends_nothing(tmp_path: Path, server: str) -> None:
     proc, calls = run(tmp_path, f"{server}/flaky")
     assert proc.returncode == 0
@@ -162,3 +178,7 @@ def test_production_numbers_and_cron_line() -> None:
     assert 'RETRY_WAIT_SECONDS="${CHECK_WEB_RETRY_WAIT:-30}"' in script
     crontab = (ROOT / "deploy" / "crontab").read_text()
     assert "*/5 * * * * $GAGE_NAVI_DIR/deploy/check-web.sh" in crontab
+    assert "주소 3개 × (10 + 30 + 10)초 = 150초" in script
+    # 예시에 공개 API 헬스가 있다(2026-12-04 사용자 결정)
+    example = (ROOT / ".env.example").read_text()
+    assert "https://<API 도메인>/api/v1/health" in example
