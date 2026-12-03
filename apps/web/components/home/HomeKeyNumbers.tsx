@@ -1,21 +1,34 @@
 import { RateText } from "@/components/home/RateText";
 import { formatCount, formatDate } from "@/lib/format";
-import { TEXT, monthLabel, type CountBasis, type RegionItem } from "@/lib/regions";
+import {
+  TEXT,
+  monthLabel,
+  type ClosureRateBasis,
+  type CountBasis,
+  type RegionItem,
+} from "@/lib/regions";
 
 /**
  * 핵심 숫자 4개 (docs/40 §4.1, 2026-12-02 사용자 결정): 3년 내 폐업률 / 지금 영업 중 /
- * 기준일 전 한 달 개업·폐업(신고 기준) / 기록 수. 모두 T-124 응답에서. 기간은 "지난달"이 아니라 데이터 기준일 기준
+ * 기준일 전 한 달 개업·폐업(신고 기준) / 기록 수. 모두 T-124 응답에서. 기간은 "지난달"이 아니라 데이터 기준일 기준.
+ * 폐업률은 모형 카드 값이라, 통계 계산이 실패해 앞 달 카드가 쓰이면(T-114 런북) 기록의 기준일과 다르다 —
+ * 그때는 폐업률의 기준일을 따로 적는다(화면 전체 기준일로 덮지 않는다)
  */
 export function HomeKeyNumbers({
   area,
   seoul,
   countBasis,
+  rateBasis = null,
 }: {
   area: RegionItem;
   /** 반올림 각주용 서울 값 (고른 곳이 서울이면 `null`) */
   seoul: RegionItem | null;
   countBasis: CountBasis | null;
+  /** 폐업률의 근거(카드 기준일). 없으면 기록 기준일 한 줄만 쓴다 */
+  rateBasis?: ClosureRateBasis | null;
 }) {
+  const split =
+    countBasis !== null && rateBasis !== null && rateBasis.as_of !== countBasis.data_as_of;
   const counts = countBasis ? area.counts : null;
   const monthTitle = countBasis
     ? `${monthLabel(countBasis.month)} 개업·폐업(신고 기준)`
@@ -63,7 +76,11 @@ export function HomeKeyNumbers({
         </div>
       </dl>
       <p className="text-muted mt-1 text-xs">
-        {countBasis ? `${formatDate(countBasis.data_as_of)} 데이터 기준` : `기준일 ${TEXT.notYet}`}
+        {split && countBasis && rateBasis
+          ? `3년 내 폐업률은 ${formatDate(rateBasis.as_of)} 데이터 기준, 나머지는 ${formatDate(countBasis.data_as_of)} 데이터 기준`
+          : countBasis
+            ? `${formatDate(countBasis.data_as_of)} 데이터 기준`
+            : `기준일 ${TEXT.notYet}`}
       </p>
     </div>
   );

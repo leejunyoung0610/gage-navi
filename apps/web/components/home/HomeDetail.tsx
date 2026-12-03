@@ -42,6 +42,7 @@ function KeyNumbers({ model }: { model: HomeModel }) {
       area={model.area}
       seoul={seoulOf(model)}
       countBasis={model.regions.count_basis}
+      rateBasis={model.regions.closure_rate_basis}
     />
   );
 }

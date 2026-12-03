@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FloorScaleRates, NOT_CONFIRMED } from "@/components/home/FloorScaleRates";
+import { AreaDetail } from "@/components/home/AreaDetail";
 import { HomeKeyNumbers } from "@/components/home/HomeKeyNumbers";
 import { MapLegend } from "@/components/home/MapLegend";
 import { RegionMap } from "@/components/home/RegionMap";
@@ -347,6 +348,43 @@ describe("핵심 숫자 4개 (docs/40 §4.1)", () => {
     expect(container.textContent).not.toContain("제외");
     expect(container.textContent).toContain("서울보다 낮음");
     expect(container.textContent).toContain(TEXT.roundingNote);
+  });
+
+  it("통계 계산이 실패해 폐업률이 앞 달 카드이면 폐업률 기준일을 따로 적어요 (T-114)", () => {
+    // 가상 예시: 기록은 2031-03-04 기준(새 달), 카드는 2031-02-03 기준(앞 달)
+    const stale = { ...DATA.closure_rate_basis!, snapshot_label: "2031-02", as_of: "2031-02-03" };
+    const { container } = render(
+      <HomeKeyNumbers
+        area={SEOUL}
+        seoul={null}
+        countBasis={{ data_as_of: "2031-03-04", month: "2031-02" }}
+        rateBasis={stale}
+      />,
+    );
+    const text = container.textContent ?? "";
+    expect(text).toContain("3년 내 폐업률은 2031년 2월 3일 데이터 기준");
+    expect(text).toContain("나머지는 2031년 3월 4일 데이터 기준");
+  });
+
+  it("폐업률 상세는 카드의 기준일을 적어요 (T-114)", () => {
+    const stale = { ...DATA.closure_rate_basis!, snapshot_label: "2031-02", as_of: "2031-02-03" };
+    const { container } = render(
+      <AreaDetail area={SEOUL} seoul={null} basis={stale} headingId="t" />,
+    );
+    expect(container.textContent).toContain("2031년 2월 3일 데이터 기준이에요.");
+  });
+
+  it("기준일이 같으면 한 줄로 적어요", () => {
+    const { container } = render(
+      <HomeKeyNumbers
+        area={SEOUL}
+        seoul={null}
+        countBasis={DATA.count_basis}
+        rateBasis={DATA.closure_rate_basis}
+      />,
+    );
+    expect(container.textContent).toContain("2031년 2월 3일 데이터 기준");
+    expect(container.textContent).not.toContain("나머지는");
   });
 
   it("셈 기준이 없으면 숫자 자리에 '아직 계산하지 않았어요'", () => {
