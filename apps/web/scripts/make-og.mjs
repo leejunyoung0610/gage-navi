@@ -14,7 +14,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const icon = readFileSync(join(root, "public/icons/icon-512.png")).toString("base64");
 const font = readFileSync(join(root, "scripts/fonts/Pretendard-Bold.woff2")).toString("base64");
 
-const COLOR = { brand: "#0f766e", ink: "#171717" };
+const COLOR = { brand: "#0b3d2e", ink: "#13251d" }; // lib/tokens.ts의 brand·ink (ADR-032)
 
 const IMAGES = {
   home: "계약하기 전에, 그 자리를 거쳐 간 가게들",

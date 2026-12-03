@@ -1,4 +1,4 @@
-# 가게내비 (가칭)
+# 가게내비
 
 [![ci](https://github.com/leejunyoung0610/gage-navi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/leejunyoung0610/gage-navi/actions/workflows/ci.yml?query=branch%3Amain)
 

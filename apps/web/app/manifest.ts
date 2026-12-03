@@ -1,12 +1,13 @@
 import type { MetadataRoute } from "next";
 
+import { SITE_NAME } from "@/lib/share";
 import { COLORS } from "@/lib/tokens";
 
 // docs/40 §8
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "가게내비",
-    short_name: "가게내비",
+    name: SITE_NAME,
+    short_name: SITE_NAME,
     description: "자리 계약·정책자금·폐업 결정을 공공데이터와 공고 기준으로 도와요.",
     lang: "ko",
     start_url: "/",
