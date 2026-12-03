@@ -364,6 +364,8 @@ deploy/job.sh correction_maintenance
 
 다음 날 `~/gage-navi-backup.log`와 `~/gage-navi-jobs.log`에 cron이 돈 줄이 하나씩 있는지 본다.
 
+웹 장애 감지(T-128)는 운영 웹 주소가 정해진 뒤 `.env`에 `WEB_CHECK_URLS`(홈과 층 페이지 하나, 최종 https 주소, 쉼표 구분)를 넣고 `deploy/check-web.sh`를 손으로 한 번 돌린다 — 주소마다 `check-web ok <경로>`. 그 뒤 5분마다 `~/gage-navi-web-check.log`에 줄이 쌓인다.
+
 ## 12. 백업에서 복원 1회
 
 VM 밖 저장소에서 내려받은 덤프로 복원한다(올라간 파일이 쓸 수 있는지까지 본다).
@@ -445,7 +447,7 @@ Crons 화면의 `gage-navi-backup` 설정에서 **연속 실패 2번에 이슈**
 
 | 규칙 | 언제 | 거르기 | 알림 간격 | docs/01 §7 |
 |---|---|---|---|---|
-| A. 새 오류 | A new issue is created, A resolved issue regresses | 태그 `kind` ≠ `job_failed`, 메시지에 `correction requests overdue` 없음 | 매번 | 5xx(새 5xx 이슈마다), 잡 안의 처리되지 않은 예외 |
+| A. 새 오류 | A new issue is created, A resolved issue regresses | 태그 `kind` ≠ `job_failed`, 메시지에 `correction requests overdue` 없음 | 매번 | 5xx(새 5xx 이슈마다), 잡 안의 처리되지 않은 예외, 웹 장애(`web check failed: <경로>`, T-128 — 장애가 이어져도 같은 이슈라 한 번, 해결 처리 뒤 다시 나면 다시) |
 | B. 매일 도는 잡 실패 | An event is captured | 태그 `kind` = `job_failed`, `job` = `correction_maintenance`, 그 이슈의 이벤트 수 1주 안에 1 초과 | 24시간 | 배치 2회 연속 실패(1주 안에 2번, 연속 2회 포함) |
 | C. 사람이 돌리는 잡 실패 | An event is captured | 태그 `kind` = `job_failed`, `job` ≠ `correction_maintenance` | 매번 | 데이터 검증 실패(`normalize_licenses`가 DV 실패면 종료 코드 1) |
 | D. 정정 요청 지연 | An event is captured | 메시지에 `correction requests overdue` | 24시간 | 정정 요청 3일 |
@@ -466,6 +468,8 @@ deploy/notify-failure.sh normalize_licenses 99       # 규칙 C 메일
 dc run --rm -T api python -c "from jobs.correction_maintenance import MaintenanceResult, alert_if_overdue; alert_if_overdue(MaintenanceResult(0, 0, 0, 1, 3)); import sentry_sdk; sentry_sdk.flush()"   # 규칙 D 메일(시험용 숫자)
 dc run --rm -T api python -c "from app.core.observability import init_sentry; init_sentry(); import sentry_sdk; sentry_sdk.capture_message('api error INTERNAL (경보 시험)', level='error'); sentry_sdk.flush()"   # 규칙 A 메일
 ```
+
+웹 장애 감지(T-128): `.env`의 `WEB_CHECK_URLS` 끝에 `,https://<웹 도메인>/no-such-page`를 잠시 더하고 `deploy/check-web.sh`를 돌린다 — 약 40초 뒤 `check-web fail /no-such-page http_404`와 규칙 A 메일. 확인 뒤 그 주소를 빼고 이슈를 지운다.
 
 백업 모니터는 `BACKUP_RCLONE_REMOTE=`를 비우고 `deploy/monitor-backup.sh`를 두 번 돌려 실패 2번 → 이슈·메일을 본 뒤, 바른 값으로 한 번 돌려 회복시킨다.
 

@@ -147,7 +147,7 @@ tail -n 1 ~/gage-navi-jobs.log
 
 **경보 (T-082, 안전망)**: `oldest_open_age_days ≥ 3`이면 `correction_maintenance`가 ERROR 로그(`correction requests overdue: open=… oldest_days=…`)를 남기고 Sentry가 운영자 메일로 보낸다(규칙 D, 24시간에 한 번 — `deploy/README.md` 14-5절). 경보가 생긴 뒤에도 **주 2회(월·목) 확인이 기본 주기**다. 경보는 확인을 놓쳤을 때 잡는 안전망이고 확인을 대신하지 않는다(2026-12-04 사용자 결정). **Gate 1은 이 경보를 연결하고 1회 확인한 뒤에 공개한다**(docs/50 §7).
 
-**경보가 보지 못하는 것**: 브라우저 JS 오류(수집하지 않는다), 웹이 아예 응답하지 않는 것(웹 장애 감지 잡 — docs/80 제안 티켓, Gate 1 전 필수), `correction_maintenance`가 아예 돌지 않는 것(위 로그 확인).
+**경보가 보지 못하는 것**: 브라우저 JS 오류(수집하지 않는다), 캐시된 페이지가 200을 내는 동안의 API 장애(웹 장애 감지 T-128은 웹 응답만 본다), `correction_maintenance`가 아예 돌지 않는 것(위 로그 확인).
 
 ## 7. 서비스 메일로 온 권리 침해 신고
 

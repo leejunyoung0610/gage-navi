@@ -69,7 +69,14 @@ def test_caddy_keeps_no_access_log_and_drops_error_log() -> None:
 
 @pytest.mark.parametrize(
     "script",
-    ["backup.sh", "restore-check.sh", "job.sh", "notify-failure.sh", "monitor-backup.sh"],
+    [
+        "backup.sh",
+        "restore-check.sh",
+        "job.sh",
+        "notify-failure.sh",
+        "monitor-backup.sh",
+        "check-web.sh",
+    ],
 )
 def test_scripts_do_not_echo_commands(script: str) -> None:
     # `set -x`는 명령을 펼쳐 출력한다(비밀 값이 찍힐 수 있다). 종료 코드를 받아 알리는 스크립트는
