@@ -612,6 +612,7 @@
   - [x] 🧑 처리 기한 결정과 기록 — 접수 후 7일 이내 처리(목표), 2026-12-03 사용자 결정. docs/60 §3, 약관 제5조, 시트 안내
   - [x] 로컬(또는 운영) API로 런북대로 정정 요청 1건을 처리한 기록 — 숨김 1건·거절 1건, `docs/runbooks/corrections.md` 9절(2026-12-03)
   - [x] (2026-12-03 추가) `correction_maintenance` 출력에 `open_requests`·`oldest_open_age_days`(테스트 `test_maintenance_reports_open_requests_and_oldest_age`, `test_maintenance_output_has_counts_only`)
+  - [x] (2026-12-03 추가) 잘못 숨긴 기록 되돌리기: `store.unsuppress`·`jobs.unsuppress_record`(테스트 `test_unsuppress_*`), 런북 5-1절, 로컬 리허설(9절)
 - **참고**: docs/30 §3, docs/60 §3
 
 ### T-116 실제 기기 확인 ⏱2h 🧑
@@ -976,3 +977,4 @@
 | (미정) | 색인 켠 설정의 robots 메타 e2e | 색인을 켠 설정(`INDEXING_ENABLED` + `SITE_URL`)에서 색인 대상 페이지(홈·방법론·기록 2건 이상 층)의 robots 메타가 하나이고 `index`인지 e2e로 확인한다. 지금 `/terms`에 robots 메타가 2개 나오는 원인(둘 다 `noindex`)도 그때 본다. T-037 전에 검토(T-105 PR #62, 사용자 요청) | 2026-12-03 |
 | (미정) | 원천에서 사라진 기록 처리 | 정규화는 `(license_type, mgmt_no)` upsert만 하고 지우지 않아, 새 파일에 없는 기록이 앞 값 그대로 이력·통계에 남는다. T-114 로컬 실행(2026-10 → 2026-12-03 다운로드)에서 2026-10에는 있고 새 파일에는 없는 기록은 **1건**(휴게음식점)이었다. 검토 대상: 기록마다 마지막으로 본 스냅샷을 기준으로 "현재 기록"을 정하는 방식 — 이미 있는 `license_record.last_snapshot_id`가 그 값이다(정규화가 매번 덮어쓴다). "현재 기록 = `last_snapshot_id`가 종류별 현재 스냅샷"으로 정하면 되돌리기 삭제 단계(`jobs.rollback_snapshot`)와 평소 갱신의 틈을 한 방식으로 다룰 수 있다. 화면·통계에서 뺄지, 숨김·정정 요청이 가리키는 기록은 어떻게 할지, `H`·`F` 정의(docs/10 §7.1·§7.2)를 바꾸는 것이라 사전 등록·`method_version` 규칙을 따를지 정한다 (T-114 PR, 사용자 요청) | 2026-12-03 |
 | (미정) | 월 갱신 뒤 웹 전체 다시 그리기 | 지금 `/api/revalidate`는 정정 요청이 고친 경로만 받아, 월 갱신 뒤에는 Vercel 다시 배포(🧑)로 캐시를 비운다(런북 5단계). 빠뜨리면 층·필지 페이지와 홈·방법론의 모형 카드가 최대 1일 앞 달로 남고, 홈에서 구별 지표(5분 캐시)와 섞인다. 갱신 마지막 단계에서 웹 전체(레이아웃 단위)를 다시 그리게 하는 경로를 검토한다 — docs/30 §3·docs/40 §2 먼저 (T-114 로컬 실행에서 확인) | 2026-12-03 |
+| (미정) | 관리자 API 숨김 해제 | 잘못 숨긴 기록은 지금 `jobs.unsuppress_record`(VM에서 사람이 실행, `store.unsuppress`)로만 되돌린다(T-115, docs/runbooks/corrections.md 5-1절). 관리자 화면이 생기면 `POST /admin/v1/corrections/{id}/unsuppress` `{"reason"}`처럼 같은 함수를 감싸는 API를 둔다(docs/30 §3 먼저). **Gate 1 뒤 검토** | 2026-12-03 |

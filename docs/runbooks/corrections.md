@@ -73,7 +73,7 @@ curl -sS -b "$JAR" -H 'X-Admin-Request: 1' -H 'Content-Type: application/json' \
 ```
 
 - 확인: `{"data": {"id": <id>, "status": "resolved"|"rejected", "revalidated": true|false}}`
-- 409 `CONFLICT`면 이미 처리된 요청이다. 처리는 되돌리는 API가 없다(숨김 해제는 제안 티켓 — 필요하면 사용자에게 알린다)
+- 409 `CONFLICT`면 이미 처리된 요청이다. 처리를 되돌리는 관리자 API는 없다. 잘못 숨겼으면 5-1절의 잡으로 되돌린다(관리자 API로 감싸는 일은 docs/80 제안 티켓 "관리자 API 숨김 해제", Gate 1 뒤 검토). 거절을 되돌리는 방법은 없다 — 같은 내용으로 새 요청을 받아 처리한다
 
 ## 5. 웹 재생성 확인 (숨김일 때)
 
@@ -84,6 +84,48 @@ curl -sS -b "$JAR" -H 'X-Admin-Request: 1' -H 'Content-Type: application/json' \
    ```
    `revalidated == revalidation_pending`이면 끝. 다르면 `WEB_REVALIDATE_URL`·`REVALIDATE_SECRET`을 확인한다(`deploy/README.md` 웹 재생성)
 3. 거절은 재생성하지 않는다(`revalidated: false`가 정상)
+
+## 5-1. 잘못 숨긴 기록 되돌리기
+
+숨김(4절 `suppress_record`)의 짝인 `jobs.unsuppress_record`로 되돌린다(`store.unsuppress`, T-115). 한 트랜잭션에서 아래를 모두 하거나 하나도 하지 않는다.
+
+1. `record_suppression`에서 그 기록 행을 지운다
+2. 그 필지의 `parcel`·`floor_summary`를 숨길 때와 같은 함수(`rebuild_parcel`)로 다시 만든다
+3. 그 기록을 숨긴 정정 요청(`status='resolved'`)의 `resolution_note`에 `숨김 해제 YYYY-MM-DD, 사유 …`를 덧붙인다(날짜는 한국 시간 오늘). 요청의 `status`는 `resolved` 그대로다
+4. 그 요청의 `revalidated_at`을 비워 웹 재생성 대기에 올린다
+
+커밋 뒤에 웹 재생성을 한 번 부르고, 실패하면 매일 04:00 `correction_maintenance`가 다시 부른다(5절과 같은 경로). 통계(기준율·`record_prior`)는 숨길 때처럼 다음 월 갱신 때 반영된다.
+
+**실행 전 확인** — 숨긴 기록, 그 기록을 숨긴 요청, 층 요약(`<record_id>`를 바꾼다):
+
+```
+dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v r=<record_id>' <<'SQL'
+SELECT s.record_id, s.request_id, s.reason, r.pnu, r.floor
+  FROM record_suppression s JOIN license_record r ON r.id = s.record_id WHERE s.record_id = :r;
+SELECT id, status, resolution_note, revalidated_at IS NOT NULL AS revalidated
+  FROM correction_request WHERE record_id = :r ORDER BY id;
+SELECT f.floor, f.record_count FROM floor_summary f
+  JOIN license_record r ON r.pnu = f.pnu AND r.floor IS NOT DISTINCT FROM f.floor
+  WHERE r.id = :r;
+SQL
+```
+
+첫 쿼리에 행이 하나 있어야 한다. 없으면 숨긴 기록이 아니다 — 멈춘다.
+
+**실행** — 사유는 필수다(비었거나 공백뿐이면 거절). 사유에 요청자·신고자 정보를 넣지 않는다:
+
+```
+deploy/job.sh unsuppress_record <record_id> --reason "<사유>"
+```
+
+- 확인: `{"job": "unsuppress_record", "record_id": …, "requests_noted": [<요청 id>], "revalidated": true}`
+- `"error": "not_suppressed"`(종료 코드 1)면 아무것도 바뀌지 않았다
+- `revalidated: false`면 해제는 끝났고 웹 재생성만 남았다 — 5절 2번처럼 `deploy/job.sh correction_maintenance`를 돌리면 `revalidation_pending`에 그 요청이 잡힌다
+- 로컬: `cd services/api && uv run --env-file ../../.env python -m jobs.unsuppress_record <record_id> --reason "<사유>"`, 확인 쿼리는 `docker compose exec -T db sh -c 'psql …'`(위와 같은 본문)
+
+**실행 후 확인** — 위 확인 쿼리를 다시 돌린다: 첫 쿼리 0행, 요청 메모 끝에 `숨김 해제 …`, 층 요약 `record_count`가 1 늘었다(층이 없는 기록이면 필지 행만 바뀐다). API `/api/v1/places/<pnu>/floors/<floor>`의 `history`에 그 `record_id`가 다시 있고, 웹 층 페이지에도 다시 보인다.
+
+메일 신고로 숨겼던 기록이면 신고자에게 해제 사실과 사유를 회신한다(7절 4번).
 
 ## 6. 새 요청 알아차리기 — 확인 주기와 경보
 
@@ -136,3 +178,4 @@ rm -f "$JAR"; unset U
 | 날짜 | 환경 | 처리 | 결과 |
 |---|---|---|---|
 | 2026-12-03 | 로컬(API :8001 이 브랜치 코드, 웹 `pnpm dev` :3000, 로컬 DB 2026-10 스냅샷, curl 8.7.1) | 필지 `1111010100100590005` 1층에 요청 2건 접수 — #3 `wrong_info`(가상 내용), #4 메일 신고 대신 접수(`remove_request`, "서비스 메일 신고(권리 침해), 접수 2026-12-03"). 로컬 전용 관리자 계정으로 1~8절 진행 | 처리 전 `open_requests: 2, oldest_open_age_days: 0` → #4 숨김 `{"status": "resolved", "revalidated": true}` → #3 사유 없이 거절 422 `note_required` → 사유 넣어 거절 `{"status": "rejected", "revalidated": false}` → API `history`의 기록 3건이 2건(숨긴 #4 기록 빠짐), 웹 층 페이지에서도 그 상호가 사라짐(개발 서버라 매 요청 새로 그려 재생성 효과 자체는 운영 VM에서 다시 본다 — T-037 `e2e-full`) → 처리 후 `open_requests: 0, oldest_open_age_days: null` → 로그아웃 204. 로컬 관리자 계정은 지웠다. 숨김은 로컬 DB에 남는다(해제 API 없음) |
+| 2026-12-03 | 로컬(같은 환경, API :8001·웹 :3000 다시 띄움) | 5-1절 리허설 — 위 줄에서 숨긴 기록(필지 `1111010100100590005` 1층, 요청 #4)을 `jobs.unsuppress_record`로 해제 | 실행 전 확인: 숨김 1행(`request_id` 4), 층 요약 `record_count` 2, API `history` 2건 → `--reason` 없이 실행하면 인자 오류로 거부 → 실행 `{"requests_noted": [4], "revalidated": true}` 종료 0 → 같은 기록 다시 실행 `"error": "not_suppressed"` 종료 1 → 실행 후 확인: 숨김 0행, #4 메모 끝에 `/ 숨김 해제 2026-12-03, 사유 로컬 리허설(T-115), 가상 예시 판단: 잘못 숨김`, 층 요약 3, API `history` 3건(그 기록 다시 보임), 웹 층 페이지에 그 상호가 다시 보임. 그 뒤 리허설용 정정 요청 #3·#4를 지워 로컬 DB를 처리 전 상태(정정 요청 0건·숨김 0건·로컬 관리자 계정 없음)로 돌렸다 |
