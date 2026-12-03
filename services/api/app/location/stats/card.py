@@ -130,6 +130,8 @@ class DataOut(_Model):
     event_rate: Decimal
     # 계산 바탕 스냅샷 id (T-114 — 같은 라벨·버전에 다른 바탕이면 덮어쓰지 않는다)
     snapshot_ids: list[int] | None = None
+    # 덮어쓴 카드의 바탕(되돌린 스냅샷이 섞여 무효였던 카드, T-127). 덮어쓰지 않았으면 없다
+    replaced_snapshot_ids: list[int] | None = None
 
 
 class SettingOut(_Model):

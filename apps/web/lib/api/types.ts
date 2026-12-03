@@ -811,6 +811,8 @@ export interface components {
             event_rate: string;
             /** Snapshot Ids */
             snapshot_ids?: number[] | null;
+            /** Replaced Snapshot Ids */
+            replaced_snapshot_ids?: number[] | null;
         };
         /** ErrorBody */
         ErrorBody: {

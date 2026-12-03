@@ -95,6 +95,8 @@ class BaseRateResult:
     # 같은 라벨·버전 카드가 다른 바탕 스냅샷으로 계산돼 있어 저장하지 않은 이유 (T-114)
     conflict: str | None = None
     replaced_unrecorded: bool = False  # 바탕 스냅샷 기록이 없는(T-114 전) 카드를 덮어썼다
+    # 바탕에 되돌린 스냅샷이 있어 무효로 보고 덮어쓴 카드의 바탕 (T-127). 덮어쓰지 않았으면 None
+    replaced_rolled_back: list[int] | None = None
 
     @property
     def holds(self) -> bool:
@@ -171,30 +173,49 @@ async def compute_base_rates(
             )
         robustness = computation.card.robustness
         saved = robustness is None or robustness.holds
-        conflict, replaced = await _snapshot_conflict(conn, computation)
-        if conflict is not None:
+        check = await _snapshot_conflict(conn, computation)
+        if check.conflict is not None:
             saved = False
+        if check.rolled_back_base is not None:
+            data = computation.card.data.model_copy(
+                update={"replaced_snapshot_ids": check.rolled_back_base}
+            )
+            computation = replace(
+                computation, card=computation.card.model_copy(update={"data": data})
+            )
         if saved:
             await _save(conn, computation)
     return BaseRateResult(
         as_of=as_of,
         computation=computation,
         saved=saved,
-        conflict=conflict,
-        replaced_unrecorded=replaced and saved,
+        conflict=check.conflict,
+        replaced_unrecorded=check.unrecorded and saved,
+        replaced_rolled_back=check.rolled_back_base if saved else None,
     )
 
 
-async def _snapshot_conflict(
-    conn: AsyncConnection, computation: Computation
-) -> tuple[str | None, bool]:
-    """같은 (snapshot_label, method_version) 카드의 바탕 스냅샷이 지금과 다르면 이유 (docs/10 §7.3).
+@dataclass(frozen=True)
+class _CardCheck:
+    conflict: str | None = None  # 저장하지 않는 이유
+    unrecorded: bool = False  # 기존 카드에 바탕 기록이 없다(T-114 전)
+    rolled_back_base: list[int] | None = None  # 기존 카드의 바탕(되돌린 스냅샷이 섞여 무효, T-127)
 
-    돌려주는 두 번째 값: 기존 카드에 바탕 기록이 없어(T-114 전) 덮어쓰게 되는가.
+
+_ROLLED_BACK_IDS = "SELECT id FROM data_snapshot WHERE id = ANY(:ids) AND status = 'rolled_back'"
+
+
+async def _snapshot_conflict(conn: AsyncConnection, computation: Computation) -> _CardCheck:
+    """같은 (snapshot_label, method_version) 카드와 바탕 스냅샷을 견준다 (docs/10 §7.3).
+
+    - 기존 카드가 없거나 바탕이 같으면 저장한다
+    - 기존 카드에 바탕 기록이 없으면(T-114 전) 덮어쓴다(`unrecorded`)
+    - 기존 카드의 바탕에 되돌린 스냅샷이 있으면 무효로 보고 덮어쓴다(`rolled_back_base`, T-127)
+    - 바탕이 모두 되돌리지 않은 다른 계산이면 저장하지 않는다(`conflict`)
     """
     ids = computation.card.data.snapshot_ids
     if ids is None:  # W0 재현 모드 — 스냅샷과 무관하게 고정
-        return None, False
+        return _CardCheck()
     row = (
         await conn.execute(
             text(_EXISTING_CARD_IDS),
@@ -205,16 +226,21 @@ async def _snapshot_conflict(
         )
     ).first()
     if row is None:
-        return None, False
-    existing = row[0]
-    if existing is None:
-        return None, True
-    if sorted(int(i) for i in existing) == ids:
-        return None, False
-    return (
-        f"{computation.card.data.snapshot_label} 카드가 이미 스냅샷 {sorted(existing)}로 계산돼 "
-        f"있어요(지금 스냅샷 {ids}). 같은 라벨에 다른 계산을 넣지 않으려고 저장하지 않았어요 "
-        "(ADR-004 — `--unchanged`로 한 종류를 앞 달로 둔 달이거나 같은 달에 다시 받은 파일이에요. "
-        "docs/runbooks/monthly-refresh.md)",
-        False,
+        return _CardCheck()
+    if row[0] is None:
+        return _CardCheck(unrecorded=True)
+    existing = sorted(int(i) for i in row[0])
+    if existing == ids:
+        return _CardCheck()
+    rolled_back = list(await conn.execute(text(_ROLLED_BACK_IDS), {"ids": existing}))
+    if rolled_back:
+        return _CardCheck(rolled_back_base=existing)
+    return _CardCheck(
+        conflict=(
+            f"{computation.card.data.snapshot_label} 카드가 이미 스냅샷 {existing}로 계산돼 "
+            f"있어요(지금 스냅샷 {ids}). 같은 라벨에 다른 계산을 넣지 않으려고 저장하지 않았어요 "
+            "(ADR-004 — `--unchanged`로 한 종류를 앞 달로 둔 달이거나 같은 달에 다시 받은 "
+            "파일이에요. "
+            "docs/runbooks/monthly-refresh.md)"
+        )
     )

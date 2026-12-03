@@ -8,7 +8,8 @@
   것 중 가장 늦은 달(같으면 id가 큰 것). 카드 저장은 (snapshot_label, method_version) upsert라
   id로 고르면 되돌린 뒤 다시 계산한 앞 달 카드보다 되돌린 달 카드가 골라진다.
   갱신 중(정규화 뒤, 기준율 계산 전)에는 앞 달 카드가 그대로 쓰인다 — 응답의
-  `snapshot_label`·`as_of`가 그 사실을 보여 준다(ADR-004)
+  `snapshot_label`·`as_of`가 그 사실을 보여 준다(ADR-004). 바탕 스냅샷에 되돌린 것이 있는
+  카드는 고르지 않는다(T-127)
 
 정규화 대상 고르기(`normalize/job.py` `_LATEST` — 종류별 최신 loaded·validated)는 "다음에 정규화할
 스냅샷"이라 여기와 뜻이 다르다. 그쪽도 `rolled_back`은 빠진다.
@@ -37,12 +38,29 @@ _CURRENT_LABEL_SQL = (
 )
 
 
+# 바탕 스냅샷 중 하나라도 되돌린(rolled_back) 카드 (T-127). 바탕 기록 없는 카드는 해당 없음
+ROLLED_BACK_BASE_SQL = """
+EXISTS (
+  SELECT 1 FROM jsonb_array_elements_text(CASE
+    WHEN jsonb_typeof(model_card.payload->'data'->'snapshot_ids') = 'array'
+    THEN model_card.payload->'data'->'snapshot_ids' ELSE '[]'::jsonb END) AS base(id)
+  JOIN data_snapshot d ON d.id = base.id::bigint
+  WHERE d.status = 'rolled_back'
+)
+"""
+
+
 def current_card_sql(columns: str) -> str:
-    """현재 모형 카드 한 행을 읽는 SQL (`columns`는 코드가 정한 열 목록 — 사용자 값이 아니다)."""
+    """현재 모형 카드 한 행을 읽는 SQL (`columns`는 코드가 정한 열 목록 — 사용자 값이 아니다).
+
+    바탕 스냅샷에 되돌린 것이 있는 카드는 고르지 않는다(T-127 — 되돌린 뒤 같은 달 고친 파일로
+    다시 갱신하면 정규화 직후 같은 라벨의 무효 카드가 골라지던 경우).
+    """
     return (
         f"SELECT {columns} FROM model_card "
         "WHERE method_version <> 'w0' "
         f"AND snapshot_label <= ({_CURRENT_LABEL_SQL}) "
+        f"AND NOT {ROLLED_BACK_BASE_SQL} "
         "ORDER BY snapshot_label DESC, id DESC LIMIT 1"
     )
 

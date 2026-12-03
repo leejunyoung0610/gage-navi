@@ -70,6 +70,14 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(f"저장하지 않았습니다: {result.conflict}", file=sys.stderr)
         return EXIT_SNAPSHOT_CONFLICT
+    if result.replaced_rolled_back is not None:
+        print(
+            f"{card.data.snapshot_label} 카드의 바탕 스냅샷 {result.replaced_rolled_back}에 "
+            "되돌린 스냅샷이 있어 무효로 보고, "
+            f"스냅샷 {card.data.snapshot_ids}로 다시 계산해 덮어썼습니다 "
+            "(카드 data.replaced_snapshot_ids에 기록, T-127).",
+            file=sys.stderr,
+        )
     if result.replaced_unrecorded:
         print(
             f"{card.data.snapshot_label} 카드에 바탕 스냅샷 기록이 없어(T-114 전 카드) "
@@ -89,6 +97,7 @@ def main(argv: list[str] | None = None) -> int:
         "holds": result.holds,
         "saved": result.saved,
         "snapshot_ids": card.data.snapshot_ids,
+        "replaced_snapshot_ids": result.replaced_rolled_back,
         "floor_scales_held": None
         if card.by_floor_scale is None
         else [name for name, scale in card.by_floor_scale if scale.holds],

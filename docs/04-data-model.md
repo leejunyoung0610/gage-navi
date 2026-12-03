@@ -161,7 +161,7 @@ CREATE TABLE model_card (
   id             BIGSERIAL PRIMARY KEY,
   snapshot_label TEXT NOT NULL,
   method_version TEXT NOT NULL,
-  payload        JSONB NOT NULL,           -- docs/10 §7.3 형식. data.snapshot_ids = 계산 바탕 스냅샷 id(T-114) — 같은 라벨·버전에 다른 바탕이면 덮어쓰지 않는다
+  payload        JSONB NOT NULL,           -- docs/10 §7.3 형식. data.snapshot_ids = 계산 바탕 스냅샷 id(T-114) — 같은 라벨·버전에 다른 바탕이면 덮어쓰지 않는다. 바탕에 rolled_back이 있는 카드는 고르지 않고 덮어쓴다(T-127, data.replaced_snapshot_ids = 덮어쓴 카드의 바탕)
   created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (snapshot_label, method_version)
 );
