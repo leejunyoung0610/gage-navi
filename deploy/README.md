@@ -397,6 +397,78 @@ deploy/job.sh measure_demand --start <배포일> --end <오늘> --daily-only
 
 출력의 일별 값을 `reports/measure_prelaunch.md` 표에 옮긴다. 공개 알림 직전의 재확인은 docs/50 §7 Gate 1 체크리스트 항목이다.
 
+## 14. 오류 보고(Sentry)와 경보 (T-082, 🧑)
+
+API·배치 잡만 보낸다. 브라우저 JS 오류는 수집하지 않는다(2026-12-04 사용자 결정 — docs/01 §7 한계). 보내지 않는 것: 쿼리스트링(주소 검색어), 요청 본문, 쿠키, 요청 헤더, 이용자 IP, 예외 메시지, 스택 지역 변수(`app/core/observability.py`, 테스트 `tests/unit/test_observability.py`). 트레이싱은 켜지 않는다.
+
+### 14-1. 프로젝트와 DSN
+
+1. Sentry에서 Python 프로젝트를 만든다(무료 Developer 플랜, 2026-12-04 사용자 결정). 새 계정은 체험 기간에 Team 플랜 보관 기간을 받는다(docs/60 §5)
+2. VM `.env`에 넣는다(값을 출력하지 않는다 — `cat .env` 금지):
+   - `SENTRY_DSN=<프로젝트 DSN>`
+   - `SENTRY_ENVIRONMENT=production`
+3. API를 다시 띄운다: `dc up -d api`. DSN이 비어 있으면 API·잡은 오류 보고 없이 그대로 돈다
+
+### 14-2. 프로젝트 설정 (Settings → Projects → <프로젝트> → Security & Privacy)
+
+- **Prevent Storing of IP Addresses** 켬
+- **Data Scrubber**, **Use Default Scrubbers** 켠 채로 둔다
+- **Advanced Data Scrubbing**: `$user.geo.**` 지우기 규칙(IP 저장을 막아도 위치 정보는 남을 수 있다)
+- 출처: https://docs.sentry.io/security-legal-pii/scrubbing/server-side-scrubbing/ · https://docs.sentry.io/product/data-management-settings/scrubbing/advanced-datascrubbing/
+
+**Issue Grouping → Fingerprint Rules**에 한 줄(잡 실패는 원인이 달라도 잡마다 한 이슈 — 1주 안에 2번 규칙이 그 이슈에 걸린다):
+
+```
+message:"job failed: *" -> job-failed, {{ message }}
+```
+
+`deploy/notify-failure.sh`가 보내는 메시지는 `job failed: <잡 이름>`뿐이라 규칙이 없어도 메시지로 묶이지만(기본 묶음은 스택이 없으면 메시지 기준), 규칙으로 고정한다. 출처: https://docs.sentry.io/concepts/data-management/event-grouping/fingerprint-rules/ · https://docs.sentry.io/concepts/data-management/event-grouping/
+
+### 14-3. sentry-cli 설치 (VM)
+
+공식 릴리스(https://github.com/getsentry/sentry-cli/releases/)의 Linux 바이너리를 **버전을 정해** 내려받고, 설치 문서(https://docs.sentry.io/cli/installation/)에 적힌 체크섬과 비교한 뒤 `/usr/local/bin/sentry-cli`에 둔다. `curl … | sh` 설치 스크립트는 쓰지 않는다. 설치한 버전을 아래에 적는다.
+
+- 설치한 버전: (🧑 설치 때 기록)
+- 확인: `sentry-cli --version`
+
+### 14-4. 백업 Crons 모니터 (무료 1개)
+
+cron이 `deploy/monitor-backup.sh`를 부르고, 이 스크립트가 `sentry-cli monitors run -s "30 3 * * *" --timezone Asia/Seoul gage-navi-backup -- deploy/backup.sh`로 백업을 감싼다. 처음 한 번 손으로 돌리면 모니터가 생긴다:
+
+```
+BACKUP_RCLONE_REMOTE=<원격:경로> deploy/monitor-backup.sh
+```
+
+Crons 화면의 `gage-navi-backup` 설정에서 **연속 실패 2번에 이슈**(failure tolerance)와 메일 알림을 켠다(CLI 문서에 이 값의 플래그가 없어 화면에서 정한다). 체크인 여유·최대 실행 시간은 Sentry 기본값을 쓴다. 출처: https://docs.sentry.io/cli/crons/
+
+### 14-5. 경보 규칙 (Alerts → Create Alert → Issues, 메일)
+
+| 규칙 | 언제 | 거르기 | 알림 간격 | docs/01 §7 |
+|---|---|---|---|---|
+| A. 새 오류 | A new issue is created, A resolved issue regresses | 태그 `kind` ≠ `job_failed`, 메시지에 `correction requests overdue` 없음 | 매번 | 5xx(새 5xx 이슈마다), 잡 안의 처리되지 않은 예외 |
+| B. 매일 도는 잡 실패 | An event is captured | 태그 `kind` = `job_failed`, `job` = `correction_maintenance`, 그 이슈의 이벤트 수 1주 안에 1 초과 | 24시간 | 배치 2회 연속 실패(1주 안에 2번, 연속 2회 포함) |
+| C. 사람이 돌리는 잡 실패 | An event is captured | 태그 `kind` = `job_failed`, `job` ≠ `correction_maintenance` | 매번 | 데이터 검증 실패(`normalize_licenses`가 DV 실패면 종료 코드 1) |
+| D. 정정 요청 지연 | An event is captured | 메시지에 `correction requests overdue` | 24시간 | 정정 요청 3일 |
+| (모니터) 백업 | 14-4의 Crons 이슈 | — | — | 배치 2회 연속 실패(백업), cron·VM 멈춤 |
+
+- 같은 오류가 반복되면: 규칙 A는 이슈가 처음 생길 때 한 번만 울린다. 해결 처리한 이슈가 다시 나오면 다시 울린다(손으로 해결을 취소한 것은 울리지 않는다). 알림 간격은 이슈마다다. 출처: https://docs.sentry.io/product/alerts/create-alerts/issue-alert-config/
+- 잡 실패 한 번은 `job failed: <잡>` 이슈에 1번만 세어진다. 잡 안에서 난 파이썬 ERROR·예외는 다른 이슈라 규칙 B에 세지 않는다(규칙 A로 처음 한 번 온다)
+- 기간 선택지는 5분·15분·1시간·1일·1주·30일뿐이라 "2일 안에 2번"은 만들 수 없다 → 1주(2026-12-04 사용자 결정)
+
+### 14-6. 경보 1회 확인 (docs/50 §7 Gate 1)
+
+메일이 오는지 한 번씩 본다. 확인 뒤 만든 이슈는 Sentry에서 지운다(Delete).
+
+```
+deploy/notify-failure.sh correction_maintenance 99   # 1번째: 메일 없음(규칙 B는 2번째부터)
+deploy/notify-failure.sh correction_maintenance 99   # 2번째: 규칙 B 메일
+deploy/notify-failure.sh normalize_licenses 99       # 규칙 C 메일
+dc run --rm -T api python -c "from jobs.correction_maintenance import MaintenanceResult, alert_if_overdue; alert_if_overdue(MaintenanceResult(0, 0, 0, 1, 3)); import sentry_sdk; sentry_sdk.flush()"   # 규칙 D 메일(시험용 숫자)
+dc run --rm -T api python -c "from app.core.observability import init_sentry; init_sentry(); import sentry_sdk; sentry_sdk.capture_message('api error INTERNAL (경보 시험)', level='error'); sentry_sdk.flush()"   # 규칙 A 메일
+```
+
+백업 모니터는 `BACKUP_RCLONE_REMOTE=`를 비우고 `deploy/monitor-backup.sh`를 두 번 돌려 실패 2번 → 이슈·메일을 본 뒤, 바른 값으로 한 번 돌려 회복시킨다.
+
 ## 월 1회 데이터 갱신
 
 순서·확인 항목·되돌리기는 `docs/runbooks/monthly-refresh.md`(T-114). 사람이 포털에서 내려받은 뒤 실행한다(ADR-025, 자동화는 제안 티켓 T-100). **되돌릴 때 12단계(백업 전체 복원)를 쓰지 않는다** — 그 사이의 정정 요청·숨김·방문 측정까지 되돌린다.

@@ -224,6 +224,8 @@ docs/21 §8 (F-S1~S10), docs/22 §7 (C-S1~S12). 가상 규칙 픽스처는 `test
 - [ ] (2026-10-21, T-081에서 옮김) **공개 알림 직전 측정 카운터 재확인**: 공개 알림을 보내기 직전에 `python -m jobs.measure_demand --start <배포일> --daily-only`로 일별 카운터를 다시 본다(운영자 기기는 `/privacy`에서 측정 끔). 0이 아니면 봇이나 누수로 보고 원인을 확인한 뒤 공개한다. 확인한 날짜와 값을 `reports/measure_prelaunch.md`에 이어 적는다
 - [ ] (2026-12-03, T-114) 운영 VM에서 월 갱신 런북(`docs/runbooks/monthly-refresh.md`) 1회 실행 — **되돌리기 포함**(갱신 → 되돌리기 → 다시 적용). 단계별 출력·시간과 숨김 유지·되돌린 뒤 확인 항목 결과를 런북 "실행 기록"에 적는다
 - [ ] (2026-12-03, T-115) **정정 요청 경보(T-082) 연결 전에는 공개하지 않는다** — `jobs.correction_maintenance`의 `oldest_open_age_days`가 3 이상이면 ERROR 로그 → Sentry 메일 경보가 실제로 오는 것을 1회 확인한다(docs/runbooks/corrections.md 6절)
+- [ ] (2026-12-04, T-082) **경보 4종과 백업 모니터 1회 확인** — `deploy/README.md` 14-6절 명령으로 규칙 A~D 메일과 백업 Crons 모니터(연속 실패 2번) 메일이 실제로 오는지 본다. Sentry 프로젝트 설정(IP 저장 막기·`$user.geo.**` 지우기·잡 실패 지문 규칙, 14-2절)과 VM의 sentry-cli 설치 버전을 기록한다
+- [ ] (2026-12-04, T-082) **웹 장애 감지 잡에 운영 주소 넣고 실패 경보 1회 확인**(docs/80 제안 티켓 "웹 장애 감지 잡" — Gate 1 전 필수). 운영 웹 주소는 도메인·Vercel이 정해진 뒤 환경 변수로 넣는다
 - [ ] (2026-12-03, T-105) 약관 `TERMS_PENDING`(`apps/web/lib/terms.ts`)에 `null` 없음 — 시행일을 Gate 1 공개일로 채우고, 서비스 전용 이메일이 들어 있다(docs/60 §8). 메일을 받는 업체(메일 서비스)를 `/privacy` "서비스 메일" 절에 적는다(T-115, 2026-12-03 사용자 결정)
 - [ ] docs/60 §2.3 항목 5("현재 위치로 찾기" — 위치정보법상 위치기반서비스사업 신고 대상 여부, T-104): 공개 전 1회 문의하고 답을 기록한다. 답이 "신고 필요"면 신고를 마치거나 기능을 끈 뒤 공개한다. 답이 없으면 그 사실을 기록하고 "현재 위치로 찾기"만 끈 채 공개한다(지도에서 고르기·주소 검색은 유지)
 
@@ -254,6 +256,6 @@ docs/21 §8 (F-S1~S10), docs/22 §7 (C-S1~S12). 가상 규칙 픽스처는 `test
 | `e2e-full` | main · 게이트 판정 시 | docker compose(db+api+web) 실제 스택 Playwright — 정정 요청·재생성 흐름 |
 | `mutation` | 주 1회 | mutmut `rules/engine` |
 | `gitleaks` | PR · push | 전체 커밋 기록의 비밀 값 검사(`.github/workflows/secrets.yml`, 버전·체크섬 고정, 찾은 값은 가림). 걸리면 실패 (ADR-029) |
-| `security` | 주 1회 | pip-audit, pnpm audit |
+| `security` | 주 1회(월요일) · 수동 | pip-audit, pnpm audit — `make audit`, `.github/workflows/security.yml`(T-082). 무시 목록 없음. 나오면 고친 버전으로 올리고, 올릴 수 없으면 무시하기 전에 사용자에게 보인다 |
 
 **main 필수 검사**(T-106, 2026-10-19 사용자 결정): 저장소 규칙(ruleset `main 필수 검사`)으로 PR에서 도는 `api-check`·`api-integration`·`web-check`·`e2e`·`gitleaks`가 모두 통과해야 main에 들어간다. 브랜치 최신화는 요구하지 않는다(rebase 머지, ADR-029). 저장소 관리자는 우회할 수 있다 — 문서만 고치는 `T-000` 커밋을 main에 바로 올리기 위해서다. 바꿀 때는 GitHub 저장소 Settings → Rules → Rulesets

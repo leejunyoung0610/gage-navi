@@ -142,6 +142,30 @@ export default function PrivacyPage() {
         </ul>
       </section>
 
+      <section aria-labelledby="error-report-title" className="space-y-2">
+        <h2 id="error-report-title" className="font-bold">
+          오류 보고
+        </h2>
+        {/* docs/60 §5 오류 보고(2026-12-04 사용자 확인, T-082). 보내는 값이 바뀌면 같은 PR에서 고친다 */}
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            API 서버에서 오류가 나거나 정해 둔 작업이 실패하면, 원인을 찾으려고 오류 정보(오류 종류,
+            코드 위치, 요청 경로(어느 자리 화면인지가 들어갈 수 있어요. 누가 봤는지는 보내지
+            않아요), 요청 ID, 시각)를 오류 수집 서비스 Sentry로 보내요.
+          </li>
+          <li>
+            처리가 늦어진 정정 요청이 있으면 열린 요청 수와 지난 일수만 보내요. 요청 내용과 자리는
+            보내지 않아요.
+          </li>
+          <li>
+            주소 검색어 같은 주소 뒤쪽 값(쿼리스트링), 정정 요청 내용 같은 요청 본문, 쿠키, 이용자의
+            IP 주소는 보내지 않아요.
+          </li>
+          <li>보낸 오류 정보는 Sentry에 최대 90일 보관된 뒤 지워져요.</li>
+          <li>브라우저에서는 오류를 보내지 않아요.</li>
+        </ul>
+      </section>
+
       <section aria-labelledby="access-title" className="space-y-2">
         <h2 id="access-title" className="font-bold">
           접속 기록

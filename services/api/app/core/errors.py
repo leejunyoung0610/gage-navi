@@ -8,6 +8,7 @@ import logging
 from enum import StrEnum
 from typing import Any
 
+import sentry_sdk
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -98,6 +99,9 @@ def _response(
 
 async def _handle_api_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, ApiError)
+    if HTTP_STATUS[exc.code] >= 500:
+        # 5xx는 오류 보고로 보낸다(docs/01 §7, T-082). 코드마다 한 이슈로 묶이게 메시지는 코드만
+        sentry_sdk.capture_message(f"api error {exc.code.value}", level="error")
     return _response(exc.code, exc.message, exc.details, exc.headers)
 
 
@@ -149,6 +153,8 @@ class UnhandledErrorMiddleware:
         except Exception as exc:
             # 요청 ID는 로그 설정이 붙인다 (`app.core.logging`)
             logger.error("unhandled %s path=%s", type(exc).__name__, scope.get("path", ""))
+            # 오류 보고(T-082): 예외 메시지는 `observability.scrub_event`가 지운다
+            sentry_sdk.capture_exception(exc)
             if not started:
                 response = _response(ErrorCode.INTERNAL, INTERNAL_MESSAGE)
                 await response(scope, receive, send)

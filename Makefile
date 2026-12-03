@@ -1,7 +1,7 @@
 API := services/api
 WEB := apps/web
 
-.PHONY: setup check check-api check-web check-api-types test dev dev-api dev-web e2e gen-api
+.PHONY: setup check check-api check-web check-api-types test dev dev-api dev-web e2e gen-api audit
 
 setup: ## 의존성 설치 (uv, pnpm, Node 20+ 필요)
 	cd $(API) && uv sync
@@ -49,3 +49,9 @@ e2e: ## Playwright
 
 gen-api: ## OpenAPI → TS 타입
 	cd $(WEB) && pnpm gen:api
+
+audit: ## 의존성 취약점 검사(pip-audit·pnpm audit, docs/50 §8 security — T-082). 무시 목록 없음
+	cd $(API) && uv export --frozen --no-hashes --no-emit-project -o .audit-requirements.txt -q \
+	  && uvx pip-audit@2.10.1 -r .audit-requirements.txt --no-deps --disable-pip --progress-spinner off; \
+	  status=$$?; rm -f .audit-requirements.txt; exit $$status
+	cd $(WEB) && pnpm audit
