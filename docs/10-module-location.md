@@ -345,7 +345,7 @@ bulk(j, d) = c(j, d) >= 30 AND c(j, d) >= 10 * m(j)
 {
   "data": {"snapshot_label": "2026-11", "license_group": "food3", "as_of": "2026-11-01",
            "cohort_from": "2005-01-01", "cohort_to": "2023-11-02", "n": 171495, "event_rate": 0.321,
-           "snapshot_ids": [1, 2, 3]},
+           "snapshot_ids": [1, 2, 3], "replaced_snapshot_ids": null},
   "default_setting": {"bulk_exclusion": "surge_rule", "convenience_store": "excluded",
                       "exclude_stale": "none", "floor_unknown": "all"},
   "base_rates": [{"bucket": "0", "n": 102765, "events": 29742, "rate": "0.2894", "ci": ["0.2867", "0.2922"]}],
@@ -424,6 +424,7 @@ bulk(j, d) = c(j, d) >= 30 AND c(j, d) >= 10 * m(j)
 
 - **모두 유지되면** 기본 설정의 기준율을 `base_rate`에 저장하고 화면 기준율 카드를 기본 설정으로 확정한다(`robustness.holds = true`)
 - **바탕 스냅샷**(T-114, 2026-12-03 사용자 결정 — ADR-004): 카드의 `data.snapshot_ids`에 계산 바탕이 된 종류별 현재 스냅샷 id(오름차순)를 적는다. 새 키만 더하므로 `method_version`은 그대로(§7.2 규칙). **같은 (`snapshot_label`, `method_version`)의 카드가 이미 있고 그 `snapshot_ids`가 지금과 다르면 `base_rate`·`model_card`를 쓰지 않고 멈춘다**(종료 코드 3, 이유 출력). `--unchanged`로 한 종류만 앞 달로 둔 달이나 같은 달에 다시 받은 파일처럼 기준일의 달이 앞 카드와 같아지는 경우다 — 같은 라벨에 다른 계산을 넣지 않는다. 바탕 스냅샷이 같으면(되돌린 뒤 재계산 등) 그대로 저장한다. 기존 카드에 `snapshot_ids`가 없으면(T-114 전 카드) 덮어쓰고 그 사실을 출력한다
+  - **되돌린 바탕의 카드는 무효**(T-127, 2026-12-03 사용자 결정): 바탕 스냅샷 중 하나라도 `rolled_back`인 카드는 현재 카드로 고르지 않는다(`app/core/snapshot.py`). 같은 라벨·버전을 다시 계산할 때 기존 카드의 바탕에 `rolled_back`이 있으면 막지 않고 덮어쓴다(`base_rate`도 같다). 덮어쓴 사실과 이전 바탕을 출력하고 새 카드의 `data.replaced_snapshot_ids`에 적는다. 바탕이 모두 `validated`인 다른 계산은 위대로 막는다
 - **하나라도 깨지면** `base_rate`·`model_card`를 쓰지 않고 멈춘다. 잡은 어느 설정에서 (a)·(b) 중 무엇이 어떤 값으로 깨졌는지 출력하고 0이 아닌 코드로 끝난다. 화면 카드를 어떻게 할지는 사용자가 정한다
 - 설정별 표와 `4+` 버킷 폐업률이 설정마다 움직인 폭은 `reports/base_rates.md`에 적는다(판정과 상관없이 항상)
 
