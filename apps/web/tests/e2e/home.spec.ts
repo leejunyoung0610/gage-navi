@@ -8,6 +8,7 @@ test("홈이 열리고 색인이 꺼져 있어요", async ({ page }) => {
 
 test("홈의 데이터 규모는 API 응답에서 그려요 (docs/40 §4.1, T-107)", async ({ page }) => {
   await page.goto("/");
+  await page.getByText("자세히 보기").click();
   const scale = page.getByRole("region", { name: "데이터 규모" });
   // 목 API의 가상 값
   await expect(scale).toContainText("98,765건");
@@ -17,6 +18,8 @@ test("홈의 데이터 규모는 API 응답에서 그려요 (docs/40 §4.1, T-10
 
 test("예시 자리 보기를 누르면 그 층 페이지로 가요 (T-107)", async ({ page }) => {
   await page.goto("/");
+  // 모바일에서는 시트를 펼친 뒤에 보인다 (docs/40 §4.1, T-121)
+  await page.getByText("자세히 보기").click();
   await page.getByRole("link", { name: /예시 자리 보기/ }).click();
   await expect(page).toHaveURL(/\/place\/1144012000102470022\/1$/);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
