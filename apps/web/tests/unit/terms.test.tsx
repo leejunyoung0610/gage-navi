@@ -82,7 +82,9 @@ describe("이용약관 (T-105)", () => {
     const { container } = render(<TermsBody />);
     const text = container.textContent ?? "";
     expect(text).not.toContain("시행일:");
-    expect(text).not.toContain("서비스 전용 이메일");
+    // 이메일 줄(운영자 절)은 그리지 않는다. 정정 조항은 그 절을 가리키기만 한다(T-115)
+    const operator = screen.getByRole("region", { name: "운영자와 연락 방법" });
+    expect(operator.textContent).not.toContain("서비스 전용 이메일");
     expect(text).not.toContain("운영자:");
     expect(text).not.toMatch(/\d{4}년|@|\d{2,4}-\d{3,4}-\d{4}|TODO/);
   });
@@ -129,6 +131,19 @@ describe("이용약관 (T-105)", () => {
     expect(service.paragraphs[0]).toBe(
       "서비스는 공공데이터(행정안전부 인허가 데이터)를 정리해 건물의 층마다 거쳐 간 가게의 기록과, 그 기록을 모아 센 통계(비슷한 자리, 구, 업종별)를 무료로 보여 줘요.",
     );
+  });
+
+  it("정정 요청 조항: 7일 목표, 결과를 따로 알리지 않음, 거절하면 그대로, 회신은 서비스 메일 (T-115, 2026-12-03 사용자 확인)", () => {
+    const correction = TERMS_ARTICLES.find((a) => a.id === "correction")!;
+    expect(correction.paragraphs).toEqual([
+      "기록이 사실과 다르거나 권리를 침해할 우려가 있으면 그 화면의 “정보가 잘못됐나요?”로 알려 주세요.",
+      "요청은 받은 날부터 7일 안에 처리하는 것을 목표로 해요. 확인되면 그 기록을 화면에서 숨길 수 있어요.",
+      "“정보가 잘못됐나요?”로 보낸 요청은 연락처를 받지 않아서 처리 결과를 따로 알려 드리지 못해요. 숨기기로 하면 그 기록이 화면에서 사라지고, 숨기지 않기로 하면 그대로 보여요. 요청 내용에 연락처 같은 개인정보는 적지 말아 주세요.",
+      "답을 받아야 하는 권리 침해 신고는 아래 ‘운영자와 연락 방법’의 서비스 전용 이메일로 보내 주세요.",
+    ]);
+    // 가리키는 절이 실제로 있다
+    render(<TermsBody />);
+    expect(screen.getByRole("region", { name: "운영자와 연락 방법" })).toBeTruthy();
   });
 
   it("푸터에 이용약관 링크", () => {

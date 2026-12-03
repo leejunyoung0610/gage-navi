@@ -47,8 +47,8 @@ export default function PrivacyPage() {
       <header className="space-y-2">
         <h1 className="text-xl font-bold">개인정보 안내</h1>
         <p>
-          가게내비는 회원 가입이 없고 이름·연락처·사업장 정보를 받지 않아요. 아래는 이 기기에
-          저장하는 값과 서버가 받는 값의 전부예요.
+          가게내비는 회원 가입이 없고 화면에서 이름·연락처·사업장 정보를 받지 않아요. 아래는 이
+          기기에 저장하는 값과 서버가 받는 값의 전부예요.
         </p>
       </header>
 
@@ -103,6 +103,23 @@ export default function PrivacyPage() {
           <li>
             요청 종류, 대상 기록, 처리 결과, 시각은 처리 기록으로 남아요. 적은 내용은 처리한 뒤
             1년이 지나면 지워요. 적은 내용은 로그에 남기지 않아요.
+          </li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="mail-title" className="space-y-2">
+        <h2 id="mail-title" className="font-bold">
+          서비스 메일
+        </h2>
+        {/* docs/60 §3·§5 (2026-12-03 사용자 결정, T-115). 처리 절차는 docs/runbooks/corrections.md 7절 */}
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            서비스 전용 이메일(이용약관 ‘운영자와 연락 방법’)로 연락하면 보낸 메일 주소와 내용을
+            처리한 뒤 1년 동안 보관했다가 지워요.
+          </li>
+          <li>
+            메일 주소와 이름은 정정 요청 기록이나 로그에 옮겨 적지 않아요. 권리 침해 신고는 받은
+            날짜와 요지만 정정 요청 기록에 남겨요.
           </li>
         </ul>
       </section>
