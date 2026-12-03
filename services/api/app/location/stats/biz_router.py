@@ -2,7 +2,7 @@
 
 정의는 docs/10 §7.6(사전 등록). 3년 내 폐업률·절반이 닫기까지 기간은 최신 모형 카드의
 `by_biz_category`에서 읽고, 지금 영업 중 수와 각주 대상은 요청 때 이력에 보이는 기록 `H`에서 센다.
-업종 순서는 칩 규칙(서울 지금 영업 중 수 많은 순 5개, `기타` 제외 + 나머지 이름순)뿐이다.
+업종 순서는 칩 규칙(서울 지금 영업 중 수 많은 순 5개, 원천 분류상 기타 제외 + 나머지 이름순)뿐이다.
 폐업률·생존 기간으로 정렬하지 않고 순위·점수를 내지 않는다(ADR-005). 쓰기는 없다.
 """
 
@@ -38,7 +38,7 @@ UNAVAILABLE_MESSAGE = "서비스에 일시적인 문제가 있어요. 잠시 후
 EVIDENCE_KEY = "docs/10 §7.6"
 SEOUL = "11"
 FEATURED = 5  # 상위 칩 수 (docs/40 §4.1)
-OTHER = "기타"  # 원문 값이 정확히 이것인 업태만 (docs/10 §7.6)
+OTHER = "기타"  # 원문 값이 이것이거나 "기타 "로 시작하는 업태 (docs/10 §7.6, 2026-12-03 개정)
 RECENT_DAYS = 3652  # 최근 10년
 RARE_SHARE = Decimal("0.01")  # 최근 10년 개업이 이 비율 미만이면 각주
 ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
@@ -224,10 +224,17 @@ def survival_item(name: str, value: BizSurvival | None) -> BizSurvivalItem:
     )
 
 
+def is_other(name: str) -> bool:
+    """원천 분류상 기타: 원문 값이 `기타`이거나 `기타 `로 시작 (이름 목록이 아니라 규칙으로)."""
+    return name == OTHER or name.startswith(OTHER + " ")
+
+
 def chip_order(open_seoul: dict[str, int], names: list[str]) -> tuple[list[str], list[str]]:
-    """(상위 칩, 더 보기). 상위 = 서울 지금 영업 중 수 많은 순(같으면 이름순) 최대 5개, `기타` 제외.
-    더 보기 = 나머지 이름순. 폐업률·생존 기간은 순서에 쓰지 않는다."""
-    candidates = sorted((n for n in names if n != OTHER), key=lambda n: (-open_seoul.get(n, 0), n))
+    """(상위 칩, 더 보기). 상위 = 서울 지금 영업 중 수 많은 순(같으면 이름순) 최대 5개,
+    원천 분류상 기타 제외. 더 보기 = 나머지 이름순. 폐업률·생존 기간은 순서에 쓰지 않는다."""
+    candidates = sorted(
+        (n for n in names if not is_other(n)), key=lambda n: (-open_seoul.get(n, 0), n)
+    )
     featured = candidates[:FEATURED]
     rest = sorted(n for n in names if n not in featured)
     return featured, rest
@@ -279,7 +286,7 @@ def assemble(snapshot: Snapshot) -> BizCategoriesData:
         return BizCategoryItem(
             name=name,
             featured=is_featured,
-            is_other=name == OTHER,
+            is_other=is_other(name),
             rare_recent=None
             if count_basis is None
             else Decimal(recent.get(name, 0)) < RARE_SHARE * Decimal(records[name]),

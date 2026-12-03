@@ -75,6 +75,7 @@ const DATA: BizCategoriesData = {
     item("가상국수", { featured: true }),
     item("가상분식", { featured: true }),
     item("기타", { is_other: true }),
+    item("기타 가상휴게", { is_other: true }),
     item("나상옛업", { rare_recent: true }),
     item("다상작은", {
       closure_rate: { ...item("x").closure_rate!, status: "insufficient_sample", rate: null, ci: null, opened_year_min: null, opened_year_max: null, n: 199 },
@@ -110,12 +111,13 @@ describe("업종 칩 (docs/40 §4.1)", () => {
     const more = within(screen.getByRole("list", { name: "업종 더 보기" })).getAllByRole("link");
     expect(more.map((a) => a.textContent)).toEqual([
       "기타",
+      "기타 가상휴게",
       "나상옛업",
       "다상작은",
       "라상긴업",
       "편의점",
     ]);
-    expect(screen.getByText("업종 5개 더 보기")).toBeTruthy();
+    expect(screen.getByText("업종 6개 더 보기")).toBeTruthy();
   });
 
   it("칩은 링크(?biz=) — JS 없이 고르고, 고른 칩은 aria-current와 글자로 보여요", () => {
@@ -175,8 +177,14 @@ describe("고른 업종의 값 (docs/10 §7.6)", () => {
     renderSection({ biz: "기타" });
     expect(screen.getByText(BIZ_TEXT.other)).toBeTruthy();
     cleanup();
+    renderSection({ biz: "기타 가상휴게" });
+    expect(screen.getByText(BIZ_TEXT.other)).toBeTruthy();
+    cleanup();
     renderSection({ biz: "나상옛업" });
     expect(screen.getByText(BIZ_TEXT.rareRecent)).toBeTruthy();
+    expect(BIZ_TEXT.rareRecent).toBe(
+      "이 업태 이름으로 최근 10년 안에 개업한 기록은 전체의 1% 미만이에요.",
+    );
   });
 
   it("값 보기 도우미: 응답 값이 없으면 '아직 계산하지 않았어요'", () => {

@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from app.location.stats import biz_router
 from app.location.stats.base_rate import MIN_DISPLAY_N
 from app.location.stats.biz_category import biz_category_stats
-from app.location.stats.biz_router import Snapshot, chip_order
+from app.location.stats.biz_router import Snapshot, chip_order, is_other
 from app.location.stats.card import compute
 from app.main import app
 from tests.unit.test_stats_model import AS_OF, SIGUNGU, synthetic
@@ -72,6 +72,7 @@ COUNTS = [
     ("라업종", B, 10, 5, 5),
     ("마업종", A, 10, 5, 5),
     ("바업종", B, 10, 5, 5),
+    ("기타 가상", A, 800, 800, 400),  # "기타 "로 시작 → 상위 칩에 없다
 ]
 
 
@@ -91,10 +92,25 @@ def _data(monkeypatch: pytest.MonkeyPatch, snapshot: Snapshot) -> dict[str, Any]
 
 
 def test_chip_order_by_open_count_other_excluded_rest_by_name() -> None:
-    open_seoul = {"기타": 999, "다": 50, "가": 50, "나": 40, "라": 30, "마": 20, "바": 10}
+    open_seoul = {
+        "기타": 999,
+        "기타 휴게음식점": 998,  # "기타 "로 시작 → 원천 분류상 기타
+        "기타휴게": 60,  # 공백 없이 붙은 이름은 규칙 밖 (가상 예시)
+        "다": 50,
+        "가": 50,
+        "나": 40,
+        "라": 30,
+        "마": 20,
+        "바": 10,
+    }
     featured, rest = chip_order(open_seoul, sorted(open_seoul))
-    assert featured == ["가", "다", "나", "라", "마"]  # 같은 수는 이름순, 기타 없음
-    assert rest == ["기타", "바"]
+    assert featured == ["기타휴게", "가", "다", "나", "라"]  # 같은 수는 이름순, 기타 없음
+    assert rest == ["기타", "기타 휴게음식점", "마", "바"]
+
+
+def test_is_other_rule() -> None:
+    assert is_other("기타") and is_other("기타 휴게음식점")
+    assert not is_other("기타휴게") and not is_other("한식") and not is_other("가상 기타")
 
 
 def test_response(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -109,9 +125,10 @@ def test_response(monkeypatch: pytest.MonkeyPatch) -> None:
     names = [c["name"] for c in data["categories"]]
     featured = [c["name"] for c in data["categories"] if c["featured"]]
     assert featured == ["가업종", "다업종", "편의점", "나업종", "라업종"]
-    assert names[5:] == sorted(names[5:]) == ["기타", "마업종", "바업종"]
+    assert names[5:] == sorted(names[5:]) == ["기타", "기타 가상", "마업종", "바업종"]
     by = {c["name"]: c for c in data["categories"]}
     assert by["기타"]["is_other"] and not by["기타"]["featured"]
+    assert by["기타 가상"]["is_other"] and not by["기타 가상"]["featured"]
     # 199·200 경계
     assert by["가업종"]["closure_rate"]["status"] == "insufficient_sample"
     assert by["가업종"]["closure_rate"]["rate"] is None
