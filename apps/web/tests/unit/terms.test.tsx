@@ -114,15 +114,21 @@ describe("이용약관 (T-105)", () => {
     ).toBeTruthy();
   });
 
-  it("약관 변경(7일·불리한 변경 30일) 뒤에 서비스 변경·중단 조항이 같은 방법을 가리킨다", () => {
+  it("약관 변경(7일·불리한 변경 30일·전후 비교)과 서비스 변경·중단(끝내는 날 30일 전) 문구 (2026-12-03 사용자 확인)", () => {
     const ids = TERMS_ARTICLES.map((a) => a.id);
     expect(ids.indexOf("change")).toBeLessThan(ids.indexOf("service-change"));
     expect(CHANGE_NOTICE_TEXT).toBe(
-      "약관을 바꿀 때는 시행 7일 전부터 이 화면에 바뀐 내용, 시행일, 바꾸는 이유를 알려요. 이용자에게 불리한 변경은 30일 전부터 알려요.",
+      "약관을 바꿀 때는 시행 7일 전부터 이 화면에 바뀐 내용, 시행일, 바꾸는 이유를 알려요. 이용자에게 불리한 변경은 30일 전부터 알려요. 바뀌기 전과 바뀐 뒤의 내용을 나란히 보여 줘요.",
     );
     const stop = TERMS_ARTICLES.find((a) => a.id === "service-change")!;
-    expect(stop.paragraphs.join(" ")).toContain("위 약관 변경 조항과 같은 방법으로 미리 알려요");
-    expect(stop.paragraphs.join(" ")).not.toMatch(/\d/); // 숫자를 새로 만들지 않는다
+    expect(stop.paragraphs).toEqual([
+      "데이터 갱신이나 운영 사정으로 서비스의 일부가 바뀌거나 멈출 수 있어요.",
+      "서비스를 끝내기로 하면 끝내는 날 30일 전부터 이 화면에 알려요.",
+    ]);
+    const service = TERMS_ARTICLES.find((a) => a.id === "service")!;
+    expect(service.paragraphs[0]).toBe(
+      "서비스는 공공데이터(행정안전부 인허가 데이터)를 정리해 건물의 층마다 거쳐 간 가게의 기록과, 그 기록을 모아 센 통계(비슷한 자리, 구, 업종별)를 무료로 보여 줘요.",
+    );
   });
 
   it("푸터에 이용약관 링크", () => {
