@@ -1,13 +1,13 @@
 /**
- * 이용약관 초안 (docs/40 §2 `/terms`, docs/60 §1·§3·§7, T-105).
+ * 이용약관 초안 (docs/40 §2 `/terms`, docs/60 §1·§3·§7·§8, T-105).
  *
  * - 법률 자문을 거친 문안이 아니다. 사용자가 확인하기 전에는 머지하지 않는다(🧑 T-105)
  * - 서비스 이름은 `SITE_NAME`만 쓴다(T-117에서 바뀔 수 있다). 이름 뒤 조사가 받침에 따라 바뀌지 않도록
  *   목적 조항에서 "(이하 “서비스”)"로 줄이고 그 뒤로는 "서비스"라고 쓴다
  * - 면책은 고의·중과실까지 빼는 전면 면책으로 쓰지 않는다(약관규제법 제7조). 대신 서비스 성격
  *   (참고 통계, 예측 아님 — ADR-005)을 밝힌다
- * - 확인되지 않은 값(운영자·연락 방법·시행일·변경 고지)은 지어내지 않고 `null`로 둔다.
- *   `null`인 줄은 화면에 그리지 않는다
+ * - 확인되지 않은 값은 지어내지 않고 `null`로 둔다. `null`인 줄은 화면에 그리지 않는다.
+ *   Gate 1 전에 `TERMS_PENDING`에 `null`이 없어야 한다(docs/50 §7, T-037)
  */
 import { SITE_NAME } from "@/lib/share";
 
@@ -15,28 +15,42 @@ export interface TermsArticle {
   id: string;
   title: string;
   paragraphs: readonly string[];
-  /** 개인정보 안내처럼 다른 화면으로 가는 링크 */
+  /** 다른 화면으로 가는 링크 */
   link?: { href: string; label: string };
 }
 
-/** 사용자가 정할 값 (🧑 T-105). 정하기 전에는 `null` — 화면에 그리지 않는다 */
+/** Gate 1 전에 채울 값 (docs/60 §8). 정하기 전에는 `null` — 화면에 그리지 않는다 */
 export interface TermsPending {
-  /** 운영자 표시 */
-  operator: string | null;
-  /** 연락 방법 */
-  contact: string | null;
-  /** 시행일 `YYYY-MM-DD` */
+  /** 서비스 전용 이메일 (그 밖의 문의 — 권리 침해 신고, 장애 등) */
+  email: string | null;
+  /** 시행일 `YYYY-MM-DD` = Gate 1 공개일 (2026-12-03 사용자 결정) */
   effectiveDate: string | null;
-  /** 약관을 바꿀 때 알리는 방법과 기간 */
-  changeNotice: string | null;
 }
 
 export const TERMS_PENDING: TermsPending = {
-  operator: null, // TODO(🔎 T-105): 운영자 표시 — 사용자 확인 필요
-  contact: null, // TODO(🔎 T-105): 연락 방법 — 사용자 확인 필요
-  effectiveDate: null, // TODO(🔎 T-105): 시행일 — 사용자 확인 필요
-  changeNotice: null, // TODO(🔎 T-105): 변경 고지 방법·기간 — 사용자 확인 필요
+  email: null, // TODO(🔎 T-105): 서비스 전용 이메일 주소 — 사용자 확인 필요
+  effectiveDate: null, // TODO(🔎 T-037): Gate 1 공개일로 채운다
 };
+
+/** 운영자 실명 — 넣기로 하면 채운다(선택, 2026-12-03 사용자 결정 — 지금은 넣지 않는다) */
+export const OPERATOR_NAME: string | null = null;
+
+/** 공개 저장소 (2026-12-03 사용자 제공) */
+export const REPOSITORY_URL = "https://github.com/leejunyoung0610/gage-navi";
+
+export const OPERATOR_TEXT = "개인이 운영하는 서비스예요.";
+export const REPOSITORY_TEXT = "계산 코드는 공개돼 있어요.";
+export const CORRECTION_CONTACT_TEXT =
+  "기록이 잘못됐다면 그 화면의 “정보가 잘못됐나요?”로 알려 주세요.";
+
+/** 그 밖의 문의 줄 — 이메일이 정해진 뒤에만 그린다 */
+export function otherContactText(email: string): string {
+  return `그 밖의 문의(권리 침해 신고, 장애 등)는 서비스 전용 이메일 ${email}로 보내 주세요.`;
+}
+
+/** 변경 고지 (2026-12-03 사용자 결정, docs/60 §8) */
+export const CHANGE_NOTICE_TEXT =
+  "약관을 바꿀 때는 시행 7일 전부터 이 화면에 바뀐 내용, 시행일, 바꾸는 이유를 알려요. 이용자에게 불리한 변경은 30일 전부터 알려요.";
 
 export const TERMS_ARTICLES: readonly TermsArticle[] = [
   {
@@ -97,6 +111,14 @@ export const TERMS_ARTICLES: readonly TermsArticle[] = [
   {
     id: "change",
     title: "약관 변경",
-    paragraphs: ["약관을 바꾸면 바뀐 내용과 시행일을 이 화면에 적어요."],
+    paragraphs: [CHANGE_NOTICE_TEXT],
+  },
+  {
+    id: "service-change",
+    title: "서비스 변경·중단",
+    paragraphs: [
+      "데이터 갱신이나 운영 사정으로 서비스의 일부가 바뀌거나 멈출 수 있어요.",
+      "서비스를 끝내기로 하면 위 약관 변경 조항과 같은 방법으로 미리 알려요.",
+    ],
   },
 ];

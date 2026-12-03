@@ -1,10 +1,26 @@
 import Link from "next/link";
 
 import { formatDate } from "@/lib/format";
-import { TERMS_ARTICLES, TERMS_PENDING, type TermsPending } from "@/lib/terms";
+import {
+  CORRECTION_CONTACT_TEXT,
+  OPERATOR_NAME,
+  OPERATOR_TEXT,
+  REPOSITORY_TEXT,
+  REPOSITORY_URL,
+  TERMS_ARTICLES,
+  TERMS_PENDING,
+  otherContactText,
+  type TermsPending,
+} from "@/lib/terms";
 
 /** 이용약관 본문 (T-105). 정하지 않은 값(`null`)의 줄은 그리지 않는다 */
-export function TermsBody({ pending = TERMS_PENDING }: { pending?: TermsPending }) {
+export function TermsBody({
+  pending = TERMS_PENDING,
+  operatorName = OPERATOR_NAME,
+}: {
+  pending?: TermsPending;
+  operatorName?: string | null;
+}) {
   return (
     <main className="max-w-page mx-auto space-y-8 px-4 py-8">
       <header className="space-y-2">
@@ -23,9 +39,6 @@ export function TermsBody({ pending = TERMS_PENDING }: { pending?: TermsPending 
               {article.paragraphs.map((text) => (
                 <p key={text}>{text}</p>
               ))}
-              {article.id === "change" && pending.changeNotice ? (
-                <p>{pending.changeNotice}</p>
-              ) : null}
               {article.link ? (
                 <p>
                   <Link
@@ -40,15 +53,26 @@ export function TermsBody({ pending = TERMS_PENDING }: { pending?: TermsPending 
           </li>
         ))}
       </ol>
-      {pending.operator || pending.contact ? (
-        <section aria-labelledby="terms-operator" className="space-y-1">
-          <h2 id="terms-operator" className="font-bold">
-            운영자
-          </h2>
-          {pending.operator ? <p>{pending.operator}</p> : null}
-          {pending.contact ? <p>연락 방법: {pending.contact}</p> : null}
-        </section>
-      ) : null}
+      <section aria-labelledby="terms-operator" className="space-y-2">
+        <h2 id="terms-operator" className="font-bold">
+          운영자와 연락 방법
+        </h2>
+        <p>
+          {OPERATOR_TEXT}
+          {operatorName ? ` 운영자: ${operatorName}` : ""}
+        </p>
+        <p>
+          {REPOSITORY_TEXT}{" "}
+          <a
+            href={REPOSITORY_URL}
+            className="min-h-touch inline-flex items-center break-all underline"
+          >
+            {REPOSITORY_URL}
+          </a>
+        </p>
+        <p>{CORRECTION_CONTACT_TEXT}</p>
+        {pending.email ? <p>{otherContactText(pending.email)}</p> : null}
+      </section>
     </main>
   );
 }

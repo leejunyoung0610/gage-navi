@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { SiteFooter } from "@/components/SiteFooter";
 import { TermsBody } from "@/components/TermsBody";
 import { SITE_NAME } from "@/lib/share";
-import { TERMS_ARTICLES, TERMS_PENDING } from "@/lib/terms";
+import { CHANGE_NOTICE_TEXT, REPOSITORY_URL, TERMS_ARTICLES, TERMS_PENDING } from "@/lib/terms";
 
 afterEach(cleanup);
 
@@ -77,36 +77,52 @@ describe("이용약관 (T-105)", () => {
     }
   });
 
-  it("정하지 않은 값(운영자·연락·시행일·변경 고지)은 지어내지 않고 그리지 않는다", () => {
-    expect(TERMS_PENDING).toEqual({
-      operator: null,
-      contact: null,
-      effectiveDate: null,
-      changeNotice: null,
-    });
+  it("정하지 않은 값(이메일·시행일)은 지어내지 않고 그리지 않는다", () => {
+    expect(TERMS_PENDING).toEqual({ email: null, effectiveDate: null });
     const { container } = render(<TermsBody />);
     const text = container.textContent ?? "";
     expect(text).not.toContain("시행일:");
-    expect(text).not.toContain("연락 방법:");
-    expect(screen.queryByRole("heading", { name: "운영자" })).toBeNull();
+    expect(text).not.toContain("서비스 전용 이메일");
+    expect(text).not.toContain("운영자:");
     expect(text).not.toMatch(/\d{4}년|@|\d{2,4}-\d{3,4}-\d{4}|TODO/);
+  });
+
+  it("운영자 줄: 개인 운영, 공개 저장소 링크, 기록 문제는 정정 화면으로", () => {
+    render(<TermsBody />);
+    const section = screen.getByRole("region", { name: "운영자와 연락 방법" });
+    expect(section.textContent).toContain("개인이 운영하는 서비스예요.");
+    expect(section.textContent).toContain("계산 코드는 공개돼 있어요.");
+    expect(screen.getByRole("link", { name: REPOSITORY_URL }).getAttribute("href")).toBe(
+      "https://github.com/leejunyoung0610/gage-navi",
+    );
+    expect(section.textContent).toContain("“정보가 잘못됐나요?”로 알려 주세요");
   });
 
   it("값이 정해지면 그 줄을 그린다 (가상 예시)", () => {
     render(
       <TermsBody
-        pending={{
-          operator: "가상 운영자",
-          contact: "가상 연락 방법",
-          effectiveDate: "2099-01-02",
-          changeNotice: "가상 고지 방법",
-        }}
+        pending={{ email: "mail@example.invalid", effectiveDate: "2099-01-02" }}
+        operatorName="가상 운영자"
       />,
     );
     expect(screen.getByText("시행일: 2099년 1월 2일")).toBeTruthy();
-    expect(screen.getByText("가상 운영자")).toBeTruthy();
-    expect(screen.getByText("연락 방법: 가상 연락 방법")).toBeTruthy();
-    expect(screen.getByText("가상 고지 방법")).toBeTruthy();
+    expect(document.body.textContent).toContain("운영자: 가상 운영자");
+    expect(
+      screen.getByText(
+        "그 밖의 문의(권리 침해 신고, 장애 등)는 서비스 전용 이메일 mail@example.invalid로 보내 주세요.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("약관 변경(7일·불리한 변경 30일) 뒤에 서비스 변경·중단 조항이 같은 방법을 가리킨다", () => {
+    const ids = TERMS_ARTICLES.map((a) => a.id);
+    expect(ids.indexOf("change")).toBeLessThan(ids.indexOf("service-change"));
+    expect(CHANGE_NOTICE_TEXT).toBe(
+      "약관을 바꿀 때는 시행 7일 전부터 이 화면에 바뀐 내용, 시행일, 바꾸는 이유를 알려요. 이용자에게 불리한 변경은 30일 전부터 알려요.",
+    );
+    const stop = TERMS_ARTICLES.find((a) => a.id === "service-change")!;
+    expect(stop.paragraphs.join(" ")).toContain("위 약관 변경 조항과 같은 방법으로 미리 알려요");
+    expect(stop.paragraphs.join(" ")).not.toMatch(/\d/); // 숫자를 새로 만들지 않는다
   });
 
   it("푸터에 이용약관 링크", () => {
