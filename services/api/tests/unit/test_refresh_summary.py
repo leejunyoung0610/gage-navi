@@ -39,6 +39,7 @@ def test_summary_and_table_record_without_thresholds() -> None:
     assert before["floor_scales_held"] == "single/small"
     assert before["biz_categories"] == 2
     table = compare_table(before, after, "가상 갱신")
+    assert "| 항목 | 실행 전 | 실행 후 | 차이 |" in table  # 갱신·되돌리기 모두에 쓴다
     assert "| `license_record` 행 수 | 1,000 | 1,010 | +10 |" in table
     assert "| 현재 모형 카드 `snapshot_label` | 2026-10 | 2026-12 | 바뀜 |" in table
     assert "| 숨김(`record_suppression`) | 1 | 1 | +0 |" in table
