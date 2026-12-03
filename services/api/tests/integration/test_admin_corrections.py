@@ -8,7 +8,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable, Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx2
@@ -26,6 +26,7 @@ from app.location.places import queries
 from app.location.sitemap import router as sitemap_router
 from app.main import app
 from jobs.correction_maintenance import maintain
+from jobs.unsuppress_record import unsuppress_record
 
 P1 = "1121510700100470001"
 P2 = "1121510700100480000"
@@ -628,3 +629,79 @@ def test_maintenance_output_has_counts_only(
         "oldest_open_age_days": 1,
     }
     assert CONTACT not in out and P1 not in out
+
+
+# --- 잘못 숨긴 기록 되돌리기 (T-115) ---
+
+TODAY = date(2026, 10, 15)  # 가상 예시 기준일
+
+
+def test_unsuppress_restores_record_notes_and_queues_revalidation(
+    client: TestClient, web: Web, seeded: str
+) -> None:
+    """숨김 → 해제: 이력에 다시 보이고, 요약이 숨기기 전과 같고, 메모·재생성 대기가 남는다."""
+    before = (fetch(seeded, PARCEL_SQL), fetch(seeded, SUMMARY_SQL))
+    correction_id = submit(client, 3)
+    assert login(client).status_code == 200
+    assert resolve(client, correction_id).json()["data"]["revalidated"] is True
+
+    web.status = 500  # 해제 직후 재생성이 실패해도 대기에 남는다
+    result = with_engine(
+        seeded, lambda engine: unsuppress_record(engine, 3, " 잘못 숨김(가상 예시) ", TODAY)
+    )
+    assert result.requests_noted == [correction_id]
+    assert result.paths == [f"/place/{P1}", f"/place/{P1}/1"]
+    assert result.revalidated is False
+    assert fetch(seeded, "SELECT count(*) FROM record_suppression") == [(0,)]
+    history = client.get(f"/api/v1/places/{P1}/floors/1").json()["data"]["history"]
+    assert 3 in [r["record_id"] for r in history]
+    # 같은 빌드 함수로 다시 만들어 숨기기 전 요약과 같다
+    assert (fetch(seeded, PARCEL_SQL), fetch(seeded, SUMMARY_SQL)) == before
+    assert fetch(
+        seeded, "SELECT status, resolution_note, revalidated_at FROM correction_request"
+    ) == [("resolved", "가상 처리 메모 / 숨김 해제 2026-10-15, 사유 잘못 숨김(가상 예시)", None)]
+
+    web.status = 200
+    retried = with_engine(seeded, lambda engine: maintain(engine, T0))
+    assert (retried.revalidation_pending, retried.revalidated) == (1, 1)
+    assert json.loads(web.calls[-1].content)["paths"] == [f"/place/{P1}", f"/place/{P1}/1"]
+
+
+def test_unsuppress_revalidates_right_away_when_web_is_up(
+    client: TestClient, web: Web, seeded: str
+) -> None:
+    correction_id = submit(client, 6, pnu=P2)  # 숨기면 필지가 사라지는 경우
+    assert login(client).status_code == 200
+    assert resolve(client, correction_id).status_code == 200
+    assert client.get(f"/api/v1/places/{P2}").json()["error"]["code"] == "NO_HISTORY"
+    result = with_engine(seeded, lambda engine: unsuppress_record(engine, 6, "가상 사유", TODAY))
+    assert result.revalidated is True
+    assert client.get(f"/api/v1/places/{P2}").status_code == 200
+    assert fetch(seeded, "SELECT revalidated_at IS NOT NULL FROM correction_request") == [(True,)]
+
+
+def test_unsuppress_refuses_without_change(client: TestClient, web: Web, seeded: str) -> None:
+    """숨기지 않은 기록이나 빈 사유는 아무것도 바꾸지 않는다."""
+    from app.location.corrections.store import UnsuppressProblem
+
+    result = with_engine(seeded, lambda engine: unsuppress_record(engine, 3, "가상 사유", TODAY))
+    assert result == UnsuppressProblem.NOT_SUPPRESSED
+    correction_id = submit(client, 3)
+    assert login(client).status_code == 200
+    assert resolve(client, correction_id).status_code == 200
+    for blank in ("", "  \n "):
+        with pytest.raises(ValueError):
+            with_engine(
+                seeded, lambda engine, reason=blank: unsuppress_record(engine, 3, reason, TODAY)
+            )
+    assert fetch(seeded, "SELECT count(*) FROM record_suppression") == [(1,)]
+    assert fetch(seeded, "SELECT resolution_note FROM correction_request") == [("가상 처리 메모",)]
+
+
+def test_unsuppress_cli_requires_reason(capsys: pytest.CaptureFixture[str]) -> None:
+    from jobs import unsuppress_record as job
+
+    with pytest.raises(SystemExit) as exc:
+        job.main(["3"])
+    assert exc.value.code == 2
+    assert "--reason" in capsys.readouterr().err

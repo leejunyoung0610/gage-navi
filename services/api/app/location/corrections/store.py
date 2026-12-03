@@ -5,7 +5,7 @@
 """
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Literal
 
@@ -31,6 +31,17 @@ class ResolveProblem(StrEnum):
     NOT_FOUND = "not_found"
     NOT_OPEN = "not_open"
     NO_RECORD = "no_record"
+
+
+class UnsuppressProblem(StrEnum):
+    NOT_SUPPRESSED = "not_suppressed"
+
+
+@dataclass(frozen=True)
+class Unsuppressed:
+    record_id: int
+    requests_noted: list[int]  # 메모를 덧붙이고 웹 재생성 대기로 돌린 정정 요청
+    paths: list[str]  # 웹 재생성 대상
 
 
 @dataclass(frozen=True)
@@ -199,6 +210,51 @@ async def resolve(
         {"status": new_status, "note": note, "now": now, "id": correction_id},
     )
     return Resolved(id=correction_id, status=new_status, paths=paths)
+
+
+# 숨김 해제 메모를 덧붙이고 웹 재생성 대기(`revalidated_at` 비움)로 돌린다.
+# `correction_maintenance`가 `resolved`이고 `revalidated_at`이 빈 요청의 경로를 다시 부른다
+_NOTE_UNSUPPRESS = """
+UPDATE correction_request
+SET resolution_note = concat_ws(' / ', NULLIF(resolution_note, ''), CAST(:note AS text)),
+    revalidated_at = NULL
+WHERE record_id = :record_id AND status = 'resolved'
+RETURNING id
+"""
+
+
+async def unsuppress(
+    conn: AsyncConnection, record_id: int, reason: str, today: date
+) -> Unsuppressed | UnsuppressProblem:
+    """잘못 숨긴 기록을 되돌린다 — `resolve(suppress_record)`의 짝 (T-115, 런북 5-1절).
+
+    한 트랜잭션에서: 숨김 삭제 → 그 필지 요약 재계산(숨길 때와 같은 `rebuild_parcel`) →
+    숨김 처리한 정정 요청의 `resolution_note`에 "숨김 해제 YYYY-MM-DD, 사유 …"를 덧붙이고
+    웹 재생성 대기로 돌린다. 사유는 필수다.
+    """
+    reason = reason.strip()
+    if not reason:
+        raise ValueError("reason is required")
+    deleted = (
+        await conn.execute(
+            text("DELETE FROM record_suppression WHERE record_id = :id RETURNING record_id"),
+            {"id": record_id},
+        )
+    ).first()
+    if deleted is None:
+        return UnsuppressProblem.NOT_SUPPRESSED
+    pnu, floor = (
+        await conn.execute(
+            text("SELECT pnu, floor FROM license_record WHERE id = :id"), {"id": record_id}
+        )
+    ).one()
+    paths: list[str] = []
+    if pnu is not None:
+        await rebuild_parcel(conn, str(pnu))
+        paths = place_paths(str(pnu), floor)
+    note = f"숨김 해제 {today.isoformat()}, 사유 {reason}"
+    noted = await conn.execute(text(_NOTE_UNSUPPRESS), {"note": note, "record_id": record_id})
+    return Unsuppressed(record_id=record_id, requests_noted=[int(i) for (i,) in noted], paths=paths)
 
 
 async def pending_revalidations(conn: AsyncConnection) -> list[tuple[int, list[str]]]:
