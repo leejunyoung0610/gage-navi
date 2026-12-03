@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 
 import { SiteFooter } from "@/components/SiteFooter";
+import { MobileTabBar } from "@/components/MobileTabBar";
 import { SiteHeader } from "@/components/SiteHeader";
 import { VisitMeasure } from "@/components/VisitMeasure";
 import { pageRobots } from "@/lib/indexing";
@@ -36,12 +37,14 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="ko">
-      <body className="text-ink flex min-h-dvh flex-col bg-raised font-sans antialiased">
+      <body className="text-ink flex min-h-dvh flex-col bg-raised pb-16 font-sans antialiased lg:pb-0">
         <SiteHeader />
         <div className="flex-1">
           <Providers>{children}</Providers>
         </div>
         <SiteFooter />
+        {/* 모바일 하단 탭 (docs/40 §3) — 높이 4rem(h-16). 본문이 가리지 않게 body에 같은 아래 여백(pb-16), 시트는 bottom-16 */}
+        <MobileTabBar />
         <VisitMeasure />
       </body>
     </html>
