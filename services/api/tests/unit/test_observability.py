@@ -59,6 +59,17 @@ def flush() -> None:
     sentry_sdk.flush()
 
 
+def without_source_lines(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """스택 프레임의 소스 코드 줄(이 테스트 파일의 코드 문자열)은 요청 값이 아니므로 뺀다."""
+    copied: list[dict[str, Any]] = json.loads(json.dumps(events, default=str))
+    for event in copied:
+        for value in (event.get("exception") or {}).get("values") or []:
+            for frame in (value.get("stacktrace") or {}).get("frames") or []:
+                for key in ("pre_context", "context_line", "post_context"):
+                    frame.pop(key, None)
+    return copied
+
+
 def dump(events: list[dict[str, Any]]) -> str:
     return json.dumps(events, ensure_ascii=False, default=str)
 
@@ -107,6 +118,49 @@ def test_unhandled_error_event_has_no_query_cookie_ip_or_exception_text(
     }
     assert "user" not in event
     assert event["tags"]["request_id"] == response.headers["x-request-id"]
+
+
+def test_breadcrumbs_from_same_request_do_not_carry_search_keyword(
+    sent: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """주소 검색 요청 안에서 오류: 브레드크럼(message·data)까지 이벤트 어디에도 검색어가 없다.
+
+    같은 요청 안의 접속 로그(uvicorn 형식), 쿼리를 담은 로그 줄, 바깥 API 호출(도로명주소 —
+    `?keyword=`)을 브레드크럼으로 남긴 뒤 예외를 낸다.
+    """
+
+    async def boom(_client: Any, keyword: str, _page: int) -> Any:
+        full_path = f"/api/v1/address/search?q={keyword}"
+        logging.getLogger("uvicorn.access").info(
+            '%s - "%s %s HTTP/%s" %d', f"{CLIENT_IP}:5000", "GET", full_path, "1.1", 200
+        )
+        logging.getLogger("app.example").info("GET %s took 5ms", full_path)
+        sentry_sdk.add_breadcrumb(
+            category="httplib",
+            message=f"GET https://business.juso.go.kr/addrlink/addrLinkApi.do?keyword={keyword}",
+            data={
+                "url": f"https://business.juso.go.kr/addrlink/addrLinkApi.do?keyword={keyword}",
+                "http.query": f"keyword={keyword}",
+            },
+        )
+        raise RuntimeError(f"upstream exploded for {keyword}")
+
+    monkeypatch.setattr(address_router, "_search", boom)
+    app.dependency_overrides[address_router.get_juso_client] = lambda: object()
+    try:
+        with TestClient(app, raise_server_exceptions=False) as client:
+            assert client.get("/api/v1/address/search", params={"q": KEYWORD}).status_code == 500
+    finally:
+        app.dependency_overrides.clear()
+    flush()
+    assert len(sent) == 1
+    crumbs = sent[0]["breadcrumbs"]["values"]
+    assert crumbs, "브레드크럼이 실제로 붙었는지(검사가 비어 통과하지 않게)"
+    assert {c.get("category") for c in crumbs} >= {"app.example", "httplib"}
+    assert "uvicorn.access" not in {c.get("category") for c in crumbs}
+    text = dump(without_source_lines(sent))
+    for secret in (KEYWORD, "가상검색어", "%EA%B0%80", "q=", "keyword=", CLIENT_IP):
+        assert secret not in text, secret
 
 
 def test_5xx_api_error_event_has_no_request_body(

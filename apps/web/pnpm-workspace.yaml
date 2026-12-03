@@ -1,7 +1,18 @@
 allowBuilds:
   unrs-resolver: true
-# 취약점 고친 버전으로 간접 의존성을 맞춘다 (T-082, 2026-12-04 pnpm audit — docs/02 의존성 표)
+# 취약점 고친 버전으로 간접 의존성을 맞춘다 (T-082, 2026-12-04 pnpm audit — docs/02 의존성 표).
+# 무시 목록 대신 쓴다. 각 줄은 "지울 조건"이 되면 지우고 `pnpm install` 뒤 `make audit`이 0건인지 본다.
 overrides:
+  # 왜: next가 postcss를 고정해(15.5.29도 8.4.x) GHSA-qx2v-qp2m-jg93, GHSA-6g55-p6wh-862q(high),
+  #     GHSA-r28c-9q8g-f849(high), GHSA-fxqj-rqcc-2cmp — 고친 버전 8.5.23 이상
+  # 지울 조건: next가 postcss 8.5.23 이상을 쓰면(`pnpm why postcss`에서 next 아래 버전 확인)
   postcss@<8.5.23: 8.5.34
+  # 왜: eslint 9 경로(eslint-config-next → … → eslint)의 cross-spawn GHSA-ghv9-86vm-4v8m(critical,
+  #     개발 의존성) — 고친 버전 7.1.0 이상
+  # 지울 조건: eslint가 cross-spawn 7.1.0 이상을 쓰면
   cross-spawn@>=7.0.0 <7.1.0: ^7.1.0
+  # 왜: @typescript-eslint/typescript-estree가 minimatch 10을 써 GHSA-g3hv-75wg-m249,
+  #     GHSA-c859-jr93-m5j4(개발 의존성) — 고친 버전 11.0.8 이상. ESLint 무시 패턴은 minimatch 3.1.5
+  #     (@eslint/config-array)라 이 줄과 상관없다(2026-12-04 확인, PR #66)
+  # 지울 조건: @typescript-eslint/typescript-estree가 minimatch 11.0.8 이상을 쓰면
   minimatch@>=7.0.0 <11.0.8: ^11.0.10
