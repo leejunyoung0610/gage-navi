@@ -143,9 +143,11 @@ tail -n 1 ~/gage-navi-jobs.log
 
 - `open_requests`: 열린 요청 수. `oldest_open_age_days`: 가장 오래된 열린 요청이 접수된 뒤 지난 시간을 24시간 단위로 내린 값(없으면 `null`). 본문·필지·요청 id는 출력에 없다
 - `open_requests > 0`이면 1~5절대로 처리한다. 월·목 확인이면 요청은 늦어도 접수 4일째에 보게 된다 — 7일 목표 안에 처리할 시간이 남는다
-- 이 줄은 매일 04:00 cron이 쓴다. 오늘 날짜 줄이 없으면 cron이 돌지 않은 것이다(`deploy/README.md` cron)
+- 이 줄은 매일 04:00 cron이 쓴다. **최근 줄이 없거나 확인한 날까지 하루라도 비었으면 `correction_maintenance`가 돌지 않은 것이다** — 이 잡만 안 도는 경우는 경보로 오지 않는다(백업 모니터는 백업만 본다, 2026-12-04 사용자 결정). `crontab -l`과 `~/gage-navi-jobs.log`의 오류 줄을 본다(`deploy/README.md` 11절)
 
-**경보 (T-082, 안전망)**: `oldest_open_age_days ≥ 3`이면 `correction_maintenance`가 ERROR 로그를 남기고 Sentry가 운영자 메일로 보낸다(2026-12-03 사용자 결정 기준 3일). 경보는 주 2회 확인을 놓쳤을 때 잡는 안전망이고, 확인을 대신하지 않는다. **Gate 1은 이 경보를 연결한 뒤에 공개한다**(docs/50 §7). T-082 전에는 경보가 없으므로 주 2회 확인만이 신호다.
+**경보 (T-082, 안전망)**: `oldest_open_age_days ≥ 3`이면 `correction_maintenance`가 ERROR 로그(`correction requests overdue: open=… oldest_days=…`)를 남기고 Sentry가 운영자 메일로 보낸다(규칙 D, 24시간에 한 번 — `deploy/README.md` 14-5절). 경보가 생긴 뒤에도 **주 2회(월·목) 확인이 기본 주기**다. 경보는 확인을 놓쳤을 때 잡는 안전망이고 확인을 대신하지 않는다(2026-12-04 사용자 결정). **Gate 1은 이 경보를 연결하고 1회 확인한 뒤에 공개한다**(docs/50 §7).
+
+**경보가 보지 못하는 것**: 브라우저 JS 오류(수집하지 않는다), 웹이 아예 응답하지 않는 것(웹 장애 감지 잡 — docs/80 제안 티켓, Gate 1 전 필수), `correction_maintenance`가 아예 돌지 않는 것(위 로그 확인).
 
 ## 7. 서비스 메일로 온 권리 침해 신고
 

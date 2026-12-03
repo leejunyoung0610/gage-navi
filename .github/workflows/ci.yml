@@ -1,5 +1,5 @@
 # docs/50-quality.md §8. 각 작업은 Makefile 타깃을 그대로 실행한다 (로컬 `make check`와 같은 검사).
-# e2e-full·mutation·security 작업은 해당 티켓에서 추가한다.
+# e2e-full·mutation 작업은 해당 티켓에서 추가한다. security(의존성 취약점, 주 1회)는 security.yml(T-082).
 name: ci
 
 # main push에는 api-check·web-check·e2e가 돈다(README 배지가 main 상태를 보여 준다). 통합 테스트는 PR에서만.

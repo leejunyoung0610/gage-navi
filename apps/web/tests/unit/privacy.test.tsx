@@ -29,4 +29,19 @@ describe("개인정보 안내 — 서비스 메일 (T-115)", () => {
     // 실제 주소·전화번호는 없다
     expect(container.textContent).not.toMatch(/@|\d{2,4}-\d{3,4}-\d{4}/);
   });
+
+  it("오류 보고: Sentry로 보내는 것과 보내지 않는 것, 보관 기간 (T-082, 2026-12-04 사용자 확인)", () => {
+    render(<PrivacyPage />);
+    const section = screen.getByRole("region", { name: "오류 보고" });
+    const items = [...section.querySelectorAll("li")].map((li) =>
+      li.textContent?.replace(/\s+/g, " ").trim(),
+    );
+    expect(items).toEqual([
+      "API 서버에서 오류가 나거나 정해 둔 작업이 실패하면, 원인을 찾으려고 오류 정보(오류 종류, 코드 위치, 요청 경로(어느 자리 화면인지가 들어갈 수 있어요. 누가 봤는지는 보내지 않아요), 요청 ID, 시각)를 오류 수집 서비스 Sentry로 보내요.",
+      "처리가 늦어진 정정 요청이 있으면 열린 요청 수와 지난 일수만 보내요. 요청 내용과 자리는 보내지 않아요.",
+      "주소 검색어 같은 주소 뒤쪽 값(쿼리스트링), 정정 요청 내용 같은 요청 본문, 쿠키, 이용자의 IP 주소는 보내지 않아요.",
+      "보낸 오류 정보는 Sentry에 최대 90일 보관된 뒤 지워져요.",
+      "브라우저에서는 오류를 보내지 않아요.",
+    ]);
+  });
 });

@@ -67,11 +67,15 @@ def test_caddy_keeps_no_access_log_and_drops_error_log() -> None:
     assert [line for line in lines if re.match(r"log\b", line)] == ["log default {"]
 
 
-@pytest.mark.parametrize("script", ["backup.sh", "restore-check.sh", "job.sh"])
+@pytest.mark.parametrize(
+    "script",
+    ["backup.sh", "restore-check.sh", "job.sh", "notify-failure.sh", "monitor-backup.sh"],
+)
 def test_scripts_do_not_echo_commands(script: str) -> None:
-    # `set -x`는 명령을 펼쳐 출력한다(비밀 값이 찍힐 수 있다)
+    # `set -x`는 명령을 펼쳐 출력한다(비밀 값이 찍힐 수 있다). 종료 코드를 받아 알리는 스크립트는
+    # `-e` 없이 `-uo pipefail`이다(T-082)
     text = _read(DEPLOY / script)
-    assert "set -euo pipefail" in text
+    assert re.search(r"set -e?uo pipefail", text)
     assert not re.search(r"set -[a-z]*x|bash -x", text)
 
 

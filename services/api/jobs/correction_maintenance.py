@@ -14,6 +14,7 @@
 import argparse
 import asyncio
 import json
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -22,6 +23,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.admin.revalidate import revalidate
 from app.core.db import get_engine
 from app.location.corrections import store
+
+logger = logging.getLogger(__name__)
+
+# 가장 오래된 열린 요청이 접수 뒤 이 일수 이상이면 ERROR → 오류 보고 메일 경보
+# (2026-12-03 사용자 결정, T-115 — 처리 기한 7일 목표의 안전망, docs/runbooks/corrections.md 6절)
+OVERDUE_ALERT_DAYS = 3
 
 
 @dataclass(frozen=True)
@@ -47,6 +54,15 @@ async def maintain(engine: AsyncEngine, now: datetime) -> MaintenanceResult:
     return MaintenanceResult(purged, len(pending), done, open_requests, oldest_age)
 
 
+def alert_if_overdue(result: MaintenanceResult) -> bool:
+    """밀린 정정 요청이 있으면 ERROR 로그(→ Sentry). 수와 일수만 쓴다 — 본문·필지·id 없음."""
+    age = result.oldest_open_age_days
+    if age is None or age < OVERDUE_ALERT_DAYS:
+        return False
+    logger.error("correction requests overdue: open=%d oldest_days=%d", result.open_requests, age)
+    return True
+
+
 async def run() -> MaintenanceResult:
     engine = get_engine()
     try:
@@ -61,6 +77,7 @@ def main(argv: list[str] | None = None) -> int:
         description="정정 요청 메시지 삭제(처리 후 1년)·웹 재생성 재시도·열린 요청 집계",
     ).parse_args(argv)
     result = asyncio.run(run())
+    alert_if_overdue(result)
     print(
         json.dumps(
             {

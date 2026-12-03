@@ -16,6 +16,7 @@ from app.core.errors import register_error_handlers
 from app.core.health import router as health_router
 from app.core.logging import configure_logging
 from app.core.memory_sweep import sweep_periodically
+from app.core.observability import init_sentry
 from app.core.ratelimit import LIMITERS
 from app.location.corrections.router import router as corrections_router
 from app.location.places.router import router as places_router
@@ -26,6 +27,7 @@ from app.location.stats.router import router as stats_router
 from app.measure.router import router as measure_router
 
 configure_logging()
+init_sentry()  # `SENTRY_DSN`이 없으면 아무것도 하지 않는다 (T-082)
 
 GZIP_MINIMUM_BYTES = 1000
 # 1분마다 만료 값을 지우는 메모리 저장소: 호출 제한의 IP, 주소 검색 캐시 (docs/60 §5)

@@ -1,2 +1,7 @@
 allowBuilds:
   unrs-resolver: true
+# 취약점 고친 버전으로 간접 의존성을 맞춘다 (T-082, 2026-12-04 pnpm audit — docs/02 의존성 표)
+overrides:
+  postcss@<8.5.23: 8.5.34
+  cross-spawn@>=7.0.0 <7.1.0: ^7.1.0
+  minimatch@>=7.0.0 <11.0.8: ^11.0.10
