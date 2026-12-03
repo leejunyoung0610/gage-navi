@@ -84,7 +84,7 @@ def compare_table(before: dict[str, Any], after: dict[str, Any], title: str) -> 
         "",
         "통과·실패 기준값 없이 기록만 해요(docs/runbooks/monthly-refresh.md).",
         "",
-        "| 항목 | 갱신 전 | 갱신 후 | 차이 |",
+        "| 항목 | 실행 전 | 실행 후 | 차이 |",
         "|---|---|---|---|",
     ]
     for key, label in ROWS:

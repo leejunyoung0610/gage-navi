@@ -128,6 +128,8 @@ class DataOut(_Model):
     cohort_to: date
     n: int
     event_rate: Decimal
+    # 계산 바탕 스냅샷 id (T-114 — 같은 라벨·버전에 다른 바탕이면 덮어쓰지 않는다)
+    snapshot_ids: list[int] | None = None
 
 
 class SettingOut(_Model):

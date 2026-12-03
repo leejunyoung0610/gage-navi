@@ -809,6 +809,8 @@ export interface components {
             n: number;
             /** Event Rate */
             event_rate: string;
+            /** Snapshot Ids */
+            snapshot_ids?: number[] | null;
         };
         /** ErrorBody */
         ErrorBody: {

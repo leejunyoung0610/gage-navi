@@ -3,13 +3,14 @@
 결론 유지 판정이 깨지면 두 테이블을 바꾸지 않는다. 같은 입력이면 같은 결과가 된다.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 import pandas as pd
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from app.core.snapshot import CURRENT_SNAPSHOTS_SQL
 from app.location.history.build import METHOD_VERSION
 from app.location.history.job import default_as_of
 from app.location.stats import w0
@@ -80,11 +81,20 @@ DO UPDATE SET payload = EXCLUDED.payload, created_at = now()
 """
 
 
+_EXISTING_CARD_IDS = """
+SELECT payload->'data'->'snapshot_ids' FROM model_card
+WHERE snapshot_label = :snapshot_label AND method_version = :method_version
+"""
+
+
 @dataclass(frozen=True)
 class BaseRateResult:
     as_of: date
     computation: Computation
-    saved: bool  # 판정이 깨지면 저장하지 않는다
+    saved: bool  # 판정이 깨지거나 바탕 스냅샷이 다른 같은 라벨 카드가 있으면 저장하지 않는다
+    # 같은 라벨·버전 카드가 다른 바탕 스냅샷으로 계산돼 있어 저장하지 않은 이유 (T-114)
+    conflict: str | None = None
+    replaced_unrecorded: bool = False  # 바탕 스냅샷 기록이 없는(T-114 전) 카드를 덮어썼다
 
     @property
     def holds(self) -> bool:
@@ -151,8 +161,60 @@ async def compute_base_rates(
             labels = {str(code): str(name) for code, name, _ in await conn.execute(text(_SIGUNGU))}
             regions = [str(code) for (code,) in await conn.execute(text(REGIONS_SQL))]
             computation = compute(records, as_of, labels, regions)
+            ids = sorted(int(r.id) for r in await conn.execute(text(CURRENT_SNAPSHOTS_SQL)))
+            card = computation.card
+            computation = replace(
+                computation,
+                card=card.model_copy(
+                    update={"data": card.data.model_copy(update={"snapshot_ids": ids})}
+                ),
+            )
         robustness = computation.card.robustness
         saved = robustness is None or robustness.holds
+        conflict, replaced = await _snapshot_conflict(conn, computation)
+        if conflict is not None:
+            saved = False
         if saved:
             await _save(conn, computation)
-    return BaseRateResult(as_of=as_of, computation=computation, saved=saved)
+    return BaseRateResult(
+        as_of=as_of,
+        computation=computation,
+        saved=saved,
+        conflict=conflict,
+        replaced_unrecorded=replaced and saved,
+    )
+
+
+async def _snapshot_conflict(
+    conn: AsyncConnection, computation: Computation
+) -> tuple[str | None, bool]:
+    """같은 (snapshot_label, method_version) 카드의 바탕 스냅샷이 지금과 다르면 이유 (docs/10 §7.3).
+
+    돌려주는 두 번째 값: 기존 카드에 바탕 기록이 없어(T-114 전) 덮어쓰게 되는가.
+    """
+    ids = computation.card.data.snapshot_ids
+    if ids is None:  # W0 재현 모드 — 스냅샷과 무관하게 고정
+        return None, False
+    row = (
+        await conn.execute(
+            text(_EXISTING_CARD_IDS),
+            {
+                "snapshot_label": computation.card.data.snapshot_label,
+                "method_version": computation.method_version,
+            },
+        )
+    ).first()
+    if row is None:
+        return None, False
+    existing = row[0]
+    if existing is None:
+        return None, True
+    if sorted(int(i) for i in existing) == ids:
+        return None, False
+    return (
+        f"{computation.card.data.snapshot_label} 카드가 이미 스냅샷 {sorted(existing)}로 계산돼 "
+        f"있어요(지금 스냅샷 {ids}). 같은 라벨에 다른 계산을 넣지 않으려고 저장하지 않았어요 "
+        "(ADR-004 — `--unchanged`로 한 종류를 앞 달로 둔 달이거나 같은 달에 다시 받은 파일이에요. "
+        "docs/runbooks/monthly-refresh.md)",
+        False,
+    )
