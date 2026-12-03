@@ -8,6 +8,7 @@ import pytest
 
 from app.location.ingest import license_file
 from app.location.ingest.license_file import (
+    IngestResult,
     LicenseFileError,
     has_seoul_address,
     inspect_file,
@@ -128,3 +129,30 @@ def test_cli_requires_file(capsys: pytest.CaptureFixture[str]) -> None:
         ingest_licenses.main(["--mode", "full", "--type", "bakery"])
     assert exit_info.value.code == 2
     assert "--file" in capsys.readouterr().err
+
+
+def test_unchanged_file_is_announced(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """같은 해시 파일이면 출력에 "바뀌지 않은 파일"을 분명히 알린다 (T-114). 값은 가상 예시다."""
+    result = IngestResult(
+        snapshot_id=2,
+        row_count=10,
+        non_seoul_address_rows=0,
+        source_updated_max=None,
+        encoding="cp949",
+        file_sha256="가상",
+        skipped=True,
+        existing_status="validated",
+    )
+
+    async def fake_run(*_: object) -> IngestResult:
+        return result
+
+    monkeypatch.setattr(ingest_licenses, "run", fake_run)
+    code = ingest_licenses.main(["--mode", "full", "--type", "rest_restaurant", "--file", "x.csv"])
+    out = capsys.readouterr()
+    assert code == 0
+    assert "바뀌지 않은 파일이에요" in out.err and "#2(validated)" in out.err
+    assert "--unchanged rest_restaurant" in out.err
+    assert '"unchanged_file": true' in out.out

@@ -106,7 +106,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         ) : (
           <RegionTable data={regions} state={state} />
         )}
-        <MapLegend />
+        <MapLegend rateBasis={regions?.closure_rate_basis ?? null} />
         {regions ? (
           <div className="hidden lg:block">
             <PinList state={state} data={regions} headingId="panel-pins" />

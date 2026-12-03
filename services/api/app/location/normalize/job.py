@@ -45,10 +45,13 @@ class NormalizeResult:
     snapshots: tuple[SnapshotResult, ...]
     records: int
     surge_days: int
+    declared_unchanged: tuple[
+        str, ...
+    ] = ()  # 운영자가 "이번 달 바뀌지 않았다"고 지정한 종류 (T-114)
 
 
 _LATEST = """
-SELECT DISTINCT ON (license_type) id, license_type
+SELECT DISTINCT ON (license_type) id, license_type, status
 FROM data_snapshot
 WHERE status IN ('loaded', 'validated')
 ORDER BY license_type, id DESC
@@ -164,16 +167,45 @@ async def _write(conn: AsyncConnection, normalized: Normalized) -> None:
         )
 
 
-async def run_normalize(engine: AsyncEngine) -> NormalizeResult:
-    """종류별 최신 스냅샷을 정규화하고 검증 결과를 스냅샷에 적는다 (한 트랜잭션)."""
+def check_mixed(statuses: dict[str, str], unchanged: tuple[str, ...]) -> None:
+    """새로 적재된(`loaded`) 종류와 이미 반영된(`validated`) 종류가 섞이면 멈춘다 (T-114).
+
+    섞인 채 반영하면 종류마다 다른 달이 섞이고 화면 기준일도 앞 달로 나온다. 포털이 그 종류를
+    갱신하지 않아 같은 파일인 경우에만 운영자가 `unchanged`로 지정해 진행한다. 새로 적재된 종류를
+    지정하거나 고른 스냅샷에 없는 종류를 지정하면 틀린 지정이라 멈춘다.
+    """
+    wrong = sorted(kind for kind in unchanged if statuses.get(kind) != "validated")
+    if wrong:
+        raise NormalizeError(
+            f"--unchanged로 지정한 종류 {wrong}는 이번에 새로 적재됐거나 스냅샷이 없어요. "
+            "바뀌지 않은 파일(적재가 예전 스냅샷을 돌려준 종류)만 지정하세요."
+        )
+    loaded = sorted(kind for kind, status in statuses.items() if status == "loaded")
+    old = sorted(
+        kind for kind, status in statuses.items() if status == "validated" and kind not in unchanged
+    )
+    if loaded and old:
+        raise NormalizeError(
+            f"새로 적재된 종류 {loaded}와 새 파일이 없는 종류 {old}가 섞였어요. 반영하지 않았어요. "
+            f"{old}의 새 파일을 적재하거나, 포털이 그 종류를 갱신하지 않은 것을 확인했으면 "
+            "--unchanged로 지정하세요 (docs/runbooks/monthly-refresh.md)."
+        )
+
+
+async def run_normalize(engine: AsyncEngine, *, unchanged: tuple[str, ...] = ()) -> NormalizeResult:
+    """종류별 최신 스냅샷을 정규화하고 검증 결과를 스냅샷에 적는다 (한 트랜잭션).
+
+    새 달·앞 달 스냅샷이 섞이면 반영하지 않고 멈춘다(`check_mixed`, `unchanged` 예외).
+    """
+    declared = tuple(sorted(set(unchanged)))
     async with engine.begin() as conn:
-        snapshots = [
-            (int(row.id), str(row.license_type)) for row in await conn.execute(text(_LATEST))
-        ]
+        rows = list(await conn.execute(text(_LATEST)))
+        snapshots = [(int(row.id), str(row.license_type)) for row in rows]
         if not snapshots:
             raise NormalizeError(
                 "적재된 스냅샷이 없습니다. jobs.ingest_licenses를 먼저 실행하세요."
             )
+        check_mixed({str(row.license_type): str(row.status) for row in rows}, declared)
         dongs = [
             (str(code), str(full_name), bool(abolished))
             for code, full_name, abolished in await conn.execute(
@@ -204,6 +236,8 @@ async def run_normalize(engine: AsyncEngine) -> NormalizeResult:
         for snapshot_id, license_type in snapshots:
             validation = validations[snapshot_id]
             validation["applied"] = applied
+            if declared:
+                validation["declared_unchanged"] = list(declared)
             if applied:
                 status = "validated"
             elif not validation["passed"]:
@@ -226,4 +260,5 @@ async def run_normalize(engine: AsyncEngine) -> NormalizeResult:
         snapshots=tuple(results),
         records=len(normalized.records) if applied else 0,
         surge_days=len(normalized.surge_days) if applied else 0,
+        declared_unchanged=declared,
     )

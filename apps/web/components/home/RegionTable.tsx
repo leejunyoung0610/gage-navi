@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { RateText } from "@/components/home/RateText";
-import { formatCount } from "@/lib/format";
+import { formatCount, formatDate } from "@/lib/format";
 import { homeHref, type HomeState } from "@/lib/home-state";
 import { TEXT, type RegionItem, type RegionsData } from "@/lib/regions";
 
@@ -21,7 +21,15 @@ export function RegionTable({ data, state }: { data: RegionsData; state: HomeSta
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
-        <caption className="sr-only">서울 구별 3년 내 폐업률·지금 영업 중·기록 수</caption>
+        <caption className="text-muted caption-bottom pt-2 text-left text-xs">
+          서울 구별 3년 내 폐업률·지금 영업 중·기록 수.
+          {data.closure_rate_basis
+            ? ` 3년 내 폐업률 · ${formatDate(data.closure_rate_basis.as_of)} 데이터.`
+            : ""}
+          {data.count_basis
+            ? ` 지금 영업 중·기록 수 · ${formatDate(data.count_basis.data_as_of)} 데이터.`
+            : ""}
+        </caption>
         <thead>
           <tr className="border-line border-b">
             <th scope="col" className="py-2 pr-2">
