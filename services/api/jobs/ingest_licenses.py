@@ -42,6 +42,8 @@ def summary(result: IngestResult, license_type: str, seconds: float) -> dict[str
         "license_type": license_type,
         "snapshot_id": result.snapshot_id,
         "skipped": result.skipped,
+        # 같은 해시 파일 — 포털이 이 종류를 갱신하지 않았거나 같은 파일을 다시 넣었다 (T-114)
+        "unchanged_file": result.skipped,
         "row_count": result.row_count,
         "non_seoul_address_rows": result.non_seoul_address_rows,
         "source_updated_max": result.source_updated_max
@@ -68,6 +70,14 @@ def main(argv: list[str] | None = None) -> int:
     except (LicenseFileError, FileNotFoundError) as exc:
         print(f"적재 실패: {exc}", file=sys.stderr)
         return 1
+    if result.skipped:
+        print(
+            f"바뀌지 않은 파일이에요: 이미 적재된 스냅샷 #{result.snapshot_id}"
+            f"({result.existing_status})과 내용이 같아 새로 적재하지 않았어요. "
+            "새 달 파일이 맞는지 확인하고, 포털이 이 종류를 갱신하지 않은 것이면 정규화에 "
+            f"--unchanged {args.license_type}를 줘요 (docs/runbooks/monthly-refresh.md 2단계).",
+            file=sys.stderr,
+        )
     line = summary(result, args.license_type, time.perf_counter() - started)
     print(json.dumps(line, ensure_ascii=False))
     return 0

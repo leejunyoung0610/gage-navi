@@ -366,6 +366,28 @@ describe("핵심 숫자 4개 (docs/40 §4.1)", () => {
     expect(text).toContain("나머지는 2031년 3월 4일 데이터 기준");
   });
 
+  it("지도 범례·표 캡션에 폐업률 기준일(카드)을 기록 기준일과 따로 적어요 (T-114)", () => {
+    // 가상 예시: 통계 계산이 실패한 달 — 카드 2031-02-03, 기록 2031-03-04
+    const stale = { ...DATA.closure_rate_basis!, snapshot_label: "2031-02", as_of: "2031-02-03" };
+    const data = {
+      ...DATA,
+      closure_rate_basis: stale,
+      count_basis: { data_as_of: "2031-03-04", month: "2031-02" },
+    };
+    const { container: legend } = render(<MapLegend rateBasis={stale} />);
+    expect(legend.textContent).toContain("3년 내 폐업률 · 2031년 2월 3일 데이터");
+    cleanup();
+    render(<RegionTable data={data} state={DEFAULT_STATE} />);
+    const caption = document.querySelector("caption")!.textContent ?? "";
+    expect(caption).toContain("3년 내 폐업률 · 2031년 2월 3일 데이터.");
+    expect(caption).toContain("지금 영업 중·기록 수 · 2031년 3월 4일 데이터.");
+  });
+
+  it("평소(기준일이 같을 때)에도 지도 범례에 폐업률 기준일이 있어요", () => {
+    const { container } = render(<MapLegend rateBasis={DATA.closure_rate_basis} />);
+    expect(container.textContent).toContain("3년 내 폐업률 · 2031년 2월 3일 데이터");
+  });
+
   it("폐업률 상세는 카드의 기준일을 적어요 (T-114)", () => {
     const stale = { ...DATA.closure_rate_basis!, snapshot_label: "2031-02", as_of: "2031-02-03" };
     const { container } = render(

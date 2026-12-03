@@ -55,6 +55,7 @@ class IngestResult:
     encoding: str
     file_sha256: str
     skipped: bool  # 같은 파일이 이미 적재돼 있어 아무것도 하지 않았다
+    existing_status: str | None = None  # skipped일 때 그 스냅샷의 상태 (T-114)
 
 
 def inspect_file(path: Path) -> FileInfo:
@@ -146,6 +147,7 @@ async def ingest_file(
                 encoding=info.encoding,
                 file_sha256=info.sha256,
                 skipped=True,
+                existing_status=existing.status,
             )
 
         snapshot_id: int = (

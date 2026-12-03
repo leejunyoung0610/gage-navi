@@ -80,8 +80,10 @@ def ingest(url: str, license_type: str, path: Path) -> int:
     return snapshot_id
 
 
-def normalize(url: str) -> NormalizeResult:
-    result: NormalizeResult = with_engine(url, run_normalize)
+def normalize(url: str, unchanged: tuple[str, ...] = ()) -> NormalizeResult:
+    result: NormalizeResult = with_engine(
+        url, lambda engine: run_normalize(engine, unchanged=unchanged)
+    )
     return result
 
 
@@ -286,7 +288,10 @@ def test_failed_check_keeps_existing_data(clean_db: str, tmp_path: Path) -> None
     bad = ingest(
         clean_db, "general_restaurant", write_csv(tmp_path / "g2.csv", changed, columns=COLUMNS)
     )
-    result = normalize(clean_db)
+    # 휴게는 다음 달 파일이 없다 — 바뀌지 않은 종류로 지정해야 정규화가 진행된다(T-114)
+    result: NormalizeResult = with_engine(
+        clean_db, lambda engine: run_normalize(engine, unchanged=("rest_restaurant",))
+    )
 
     assert not result.applied and (result.records, result.surge_days) == (0, 0)
     assert {s.snapshot_id: s.status for s in result.snapshots} == {bad: "failed", rest: "unchanged"}
@@ -323,7 +328,7 @@ def test_row_count_change_over_five_percent_fails(clean_db: str, tmp_path: Path)
     bigger = ingest(
         clean_db, "general_restaurant", write_csv(tmp_path / "g3.csv", grown, columns=COLUMNS)
     )
-    result = normalize(clean_db)
+    result = normalize(clean_db, unchanged=("rest_restaurant",))  # 휴게는 새 파일 없음
     assert not result.applied
     failed = next(s for s in result.snapshots if s.snapshot_id == bigger)
     assert failed.status == "failed" and failed.validation["failed"] == ["DV1"]
@@ -338,7 +343,7 @@ def test_updated_file_within_limits_replaces_records(clean_db: str, tmp_path: Pa
     newer = ingest(
         clean_db, "general_restaurant", write_csv(tmp_path / "g4.csv", changed, columns=COLUMNS)
     )
-    result = normalize(clean_db)
+    result = normalize(clean_db, unchanged=("rest_restaurant",))  # 휴게는 새 파일 없음
     assert result.applied
     record = fetch_all(
         clean_db,

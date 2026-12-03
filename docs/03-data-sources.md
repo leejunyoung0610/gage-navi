@@ -120,6 +120,6 @@ HWP / HWPX / PDF. 변환 방식은 docs/20 §10.2, T-051S 스파이크로 확정
 | 층 이력·과거 폐업 횟수 재계산 | 인허가 적재·정규화·미갱신 표시 후 | `jobs.build_history` |
 | 기준율 통계·모형 카드 | 이력 재계산 후 | `jobs.compute_base_rates` |
 | 자료 품질·갱신 전후 기록 (T-114) | 기준율 뒤 | `jobs.record_data_quality`, `jobs.refresh_summary snapshot/compare` — 순서·확인 항목은 `docs/runbooks/monthly-refresh.md` |
-| 갱신 되돌리기 (T-114) | 문제가 있을 때만 | `jobs.rollback_snapshot --snapshot-id …` → `flag_stale_suspects` → `build_history` → `compute_base_rates`. 같은 파일 다시 적용은 `ingest_licenses … --reapply` (런북 7절) |
+| 갱신 되돌리기 (T-114) | 문제가 있을 때만 | `jobs.rollback_snapshot --snapshot-id …` → `flag_stale_suspects` → `build_history` → `compute_base_rates`. 같은 파일 다시 적용은 `ingest_licenses … --reapply` (런북 7절). 정규화는 새 달·앞 달 스냅샷이 섞이면 멈추고, 포털이 갱신하지 않은 종류만 `normalize_licenses --unchanged <종류>`로 지정한다(런북 2단계) |
 | 공고 수집·변경 감지 | 매일 09:00, 18:00 | `jobs.collect_announcements` |
 | 정정 요청 메시지 삭제(처리 후 1년)·웹 재생성 재시도 | 매일 1회 (T-023, 운영 cron은 T-081) | `jobs.correction_maintenance` |
