@@ -2,11 +2,12 @@
  * 홈의 URL 상태 (docs/40 §4.1 "URL 상태", ADR-032 — 상태는 URL 하나).
  *
  * `gu`(응답 `regions`의 `code`), `tab`(`summary`|`area`), `view`(`map`|`table`),
- * `pin`(비교에 담은 구 코드, 담은 순서대로 되풀이 — 최대 3곳, T-125).
+ * `pin`(비교에 담은 구 코드, 담은 순서대로 되풀이 — 최대 3곳, T-125),
+ * `biz`(고른 업종 — 업종 응답의 업태 이름 중 하나, T-119).
  * 기본값은 URL에 쓰지 않고, 잘못된 값은 기본값(서울 전체)으로 본다 — 오류 화면을 만들지 않는다
  */
 
-export const TABS = ["summary", "area"] as const;
+export const TABS = ["summary", "area", "biz"] as const;
 export const VIEWS = ["map", "table"] as const;
 export type HomeTab = (typeof TABS)[number];
 export type HomeView = (typeof VIEWS)[number];
@@ -18,9 +19,17 @@ export interface HomeState {
   view: HomeView;
   /** 비교에 담은 구 코드, 담은 순서 그대로(정렬·순위 없음 — ADR-005). 최대 `MAX_PINS` */
   pins: readonly string[];
+  /** 고른 업종(원문 업태 이름). `null`이면 고르지 않음 (T-119) */
+  biz: string | null;
 }
 
-export const DEFAULT_STATE: HomeState = { gu: null, tab: "summary", view: "map", pins: [] };
+export const DEFAULT_STATE: HomeState = {
+  gu: null,
+  tab: "summary",
+  view: "map",
+  pins: [],
+  biz: null,
+};
 
 /** 비교는 최대 3곳 (docs/40 §4.1, T-125) */
 export const MAX_PINS = 3;
@@ -53,14 +62,23 @@ export function parsePins(
   return pins;
 }
 
-/** 쿼리 → 상태. `codes`는 응답의 구 코드 목록(응답이 없으면 빈 목록 — 구를 고를 수 없다) */
-export function parseHomeState(params: SearchParams, codes: readonly string[]): HomeState {
+/**
+ * 쿼리 → 상태. `codes`는 응답의 구 코드 목록(응답이 없으면 빈 목록 — 구를 고를 수 없다),
+ * `bizNames`는 업종 응답의 업태 이름 목록(없으면 업종을 고를 수 없다)
+ */
+export function parseHomeState(
+  params: SearchParams,
+  codes: readonly string[],
+  bizNames: readonly string[] = [],
+): HomeState {
   const gu = single(params.gu);
+  const biz = single(params.biz);
   return {
     gu: gu !== null && codes.includes(gu) ? gu : null,
     tab: oneOf(single(params.tab), TABS, DEFAULT_STATE.tab),
     view: oneOf(single(params.view), VIEWS, DEFAULT_STATE.view),
     pins: parsePins(params.pin, codes),
+    biz: biz !== null && bizNames.includes(biz) ? biz : null,
   };
 }
 
@@ -72,6 +90,7 @@ export function homeHref(state: HomeState, patch: Partial<HomeState> = {}): stri
   if (next.tab !== DEFAULT_STATE.tab) query.set("tab", next.tab);
   if (next.view !== DEFAULT_STATE.view) query.set("view", next.view);
   for (const pin of next.pins) query.append("pin", pin);
+  if (next.biz !== null) query.set("biz", next.biz);
   const text = query.toString();
   return text ? `/?${text}` : "/";
 }

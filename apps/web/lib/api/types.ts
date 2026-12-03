@@ -140,6 +140,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stats/biz-categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Biz Categories */
+        get: operations["get_biz_categories_api_v1_stats_biz_categories_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sitemap/sigungu": {
         parameters: {
             query?: never;
@@ -376,6 +393,191 @@ export interface components {
             ];
             /** N */
             n: number;
+        };
+        /** BizCategoriesData */
+        BizCategoriesData: {
+            /** Parent */
+            parent: string;
+            /** Method Version */
+            method_version: string;
+            /** Evidence Key */
+            evidence_key: string;
+            rate_basis: components["schemas"]["BizRateBasis"] | null;
+            count_basis: components["schemas"]["BizCountBasis"] | null;
+            /** Region Codes */
+            region_codes: string[];
+            /** Categories */
+            categories: components["schemas"]["BizCategoryItem"][];
+        };
+        /** BizCategoriesMeta */
+        BizCategoriesMeta: {
+            /** Request Id */
+            request_id: string;
+        };
+        /**
+         * BizCategoriesOut
+         * @description 모형 카드 `by_biz_category` (docs/10 §7.6).
+         */
+        BizCategoriesOut: {
+            /** Excluded Floor Scales */
+            excluded_floor_scales: string[];
+            /** Categories */
+            categories: components["schemas"]["BizCategoryStat"][];
+        };
+        /** BizCategoriesResponse */
+        BizCategoriesResponse: {
+            data: components["schemas"]["BizCategoriesData"];
+            meta: components["schemas"]["BizCategoriesMeta"];
+        };
+        /** BizCategoryItem */
+        BizCategoryItem: {
+            /** Name */
+            name: string;
+            /** Featured */
+            featured: boolean;
+            /** Is Other */
+            is_other: boolean;
+            /** Rare Recent */
+            rare_recent: boolean | null;
+            closure_rate: components["schemas"]["BizClosureRateItem"] | null;
+            survival: components["schemas"]["BizSurvivalItem"] | null;
+            open_now: components["schemas"]["OpenNow"] | null;
+        };
+        /** BizCategoryStat */
+        BizCategoryStat: {
+            /** Biz Category */
+            biz_category: string;
+            closure_rate: components["schemas"]["BizClosureRate"];
+            survival: components["schemas"]["BizSurvival"];
+        };
+        /** BizClosureRate */
+        BizClosureRate: {
+            /** N */
+            n: number;
+            /** Events */
+            events: number;
+            /** Rate */
+            rate: string | null;
+            /** Ci */
+            ci: [
+                string,
+                string
+            ] | null;
+            /** Opened Year Min */
+            opened_year_min: number | null;
+            /** Opened Year Max */
+            opened_year_max: number | null;
+        };
+        /** BizClosureRateItem */
+        BizClosureRateItem: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "insufficient_sample" | "excluded_from_base_rate";
+            /** N */
+            n: number;
+            /** Rate */
+            rate: string | null;
+            /** Ci */
+            ci: [
+                string,
+                string
+            ] | null;
+            /** Opened Year Min */
+            opened_year_min: number | null;
+            /** Opened Year Max */
+            opened_year_max: number | null;
+        };
+        /** BizCountBasis */
+        BizCountBasis: {
+            /**
+             * Data As Of
+             * Format: date
+             */
+            data_as_of: string;
+            /**
+             * Recent From
+             * Format: date
+             */
+            recent_from: string;
+        };
+        /** BizRateBasis */
+        BizRateBasis: {
+            /** Snapshot Label */
+            snapshot_label: string;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /**
+             * Closure Cohort From
+             * Format: date
+             */
+            closure_cohort_from: string;
+            /**
+             * Closure Cohort To
+             * Format: date
+             */
+            closure_cohort_to: string;
+            /**
+             * Survival Cohort From
+             * Format: date
+             */
+            survival_cohort_from: string;
+            /**
+             * Survival Cohort To
+             * Format: date
+             */
+            survival_cohort_to: string;
+            /** Excluded Floor Scales */
+            excluded_floor_scales: string[];
+            /** Min N */
+            min_n: number;
+        };
+        /** BizSurvival */
+        BizSurvival: {
+            /** N */
+            n: number;
+            /** Events */
+            events: number;
+            /** Median Days */
+            median_days: number | null;
+            /** Ci Days */
+            ci_days: [
+                number | null,
+                number | null
+            ];
+            /** Opened Year Min */
+            opened_year_min: number | null;
+            /** Opened Year Max */
+            opened_year_max: number | null;
+            /** Dropped No Close Date */
+            dropped_no_close_date: number;
+            /** Dropped Negative */
+            dropped_negative: number;
+        };
+        /** BizSurvivalItem */
+        BizSurvivalItem: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "not_reached" | "insufficient_sample" | "excluded_from_base_rate";
+            /** N */
+            n: number;
+            /** Median Days */
+            median_days: number | null;
+            /** Ci Days */
+            ci_days: [
+                number | null,
+                number | null
+            ] | null;
+            /** Opened Year Min */
+            opened_year_min: number | null;
+            /** Opened Year Max */
+            opened_year_max: number | null;
         };
         /** BucketOut */
         BucketOut: {
@@ -926,6 +1128,7 @@ export interface components {
             single_with_open_neighbor: components["schemas"]["OpenNeighborOut"] | null;
             by_attribute?: components["schemas"]["AttributeOut"] | null;
             by_region?: components["schemas"]["RegionRatesOut"] | null;
+            by_biz_category?: components["schemas"]["BizCategoriesOut"] | null;
         };
         /** ModelCardResponse */
         ModelCardResponse: {
@@ -944,6 +1147,15 @@ export interface components {
             /** Share */
             share: string;
             without_open_neighbor: components["schemas"]["SettingResult"];
+        };
+        /** OpenNow */
+        OpenNow: {
+            /** Seoul */
+            seoul: number;
+            /** By Region */
+            by_region: {
+                [key: string]: number;
+            };
         };
         /** OtherFloorOut */
         OtherFloorOut: {
@@ -1756,6 +1968,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RegionsResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_biz_categories_api_v1_stats_biz_categories_get: {
+        parameters: {
+            query: {
+                parent: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BizCategoriesResponse"];
                 };
             };
             /** @description Unprocessable Entity */

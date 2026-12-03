@@ -9,6 +9,7 @@ import { MapLegend } from "@/components/home/MapLegend";
 import { PinList } from "@/components/home/PinCompare";
 import { RegionMap } from "@/components/home/RegionMap";
 import { RegionTable } from "@/components/home/RegionTable";
+import { fetchBizCategories } from "@/lib/biz";
 import { fetchHomeCard, fetchRegions } from "@/lib/home";
 import { homeHref, parseHomeState, type HomeView, type SearchParams } from "@/lib/home-state";
 import { pageRobots } from "@/lib/indexing";
@@ -30,16 +31,21 @@ const VIEW_LABELS: Record<HomeView, string> = { map: "지도", table: "표" };
  */
 export default async function HomePage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await connection();
-  const [params, card, regions] = await Promise.all([
+  const [params, card, regions, biz] = await Promise.all([
     searchParams,
     fetchHomeCard(),
     fetchRegions(),
+    fetchBizCategories(),
   ]);
-  const state = parseHomeState(params, regions?.regions.map((item) => item.code) ?? []);
+  const state = parseHomeState(
+    params,
+    regions?.regions.map((item) => item.code) ?? [],
+    biz?.categories.map((item) => item.name) ?? [],
+  );
   const area = regions
     ? (regions.regions.find((item) => item.code === state.gu) ?? regions.seoul)
     : null;
-  const model: HomeModel = { state, regions, area, card };
+  const model: HomeModel = { state, regions, area, card, biz };
 
   return (
     <main className="lg:max-w-wide lg:mx-auto lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:gap-x-10 lg:gap-y-4 lg:px-4 lg:py-6">

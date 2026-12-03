@@ -44,6 +44,11 @@ const home = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/home", async (original) => ({ ...(await original()), ...home }));
 vi.mock("next/server", () => ({ connection: async () => undefined }));
+// 업종 응답은 home-biz.test.tsx에서 본다. 여기서는 응답 없음(외부 호출 없이)
+vi.mock("@/lib/biz", async (original) => ({
+  ...(await original()),
+  fetchBizCategories: async () => null,
+}));
 // 주소 검색은 따로 테스트한다(AddressSearch.test.tsx). 여기서는 자리만
 vi.mock("@/components/HomeAddressSearch", () => ({ HomeAddressSearch: () => null }));
 
@@ -191,6 +196,7 @@ describe("URL 상태 (docs/40 §4.1)", () => {
       tab: "area",
       view: "table",
       pins: [],
+      biz: null,
     });
   });
   it("잘못된 값은 서울 전체·기본값이에요", () => {
@@ -202,9 +208,9 @@ describe("URL 상태 (docs/40 §4.1)", () => {
   it("기본값은 URL에 쓰지 않아요", () => {
     expect(homeHref(DEFAULT_STATE)).toBe("/");
     expect(homeHref(DEFAULT_STATE, { gu: "11110", view: "table" })).toBe("/?gu=11110&view=table");
-    expect(homeHref({ gu: "11110", tab: "area", view: "map", pins: [] }, { gu: null })).toBe(
-      "/?tab=area",
-    );
+    expect(
+      homeHref({ gu: "11110", tab: "area", view: "map", pins: [], biz: null }, { gu: null }),
+    ).toBe("/?tab=area");
   });
 });
 
@@ -418,13 +424,17 @@ describe("홈 페이지 (docs/40 §4.1, T-121)", () => {
     }
   });
 
-  it("데스크톱 상세 탭은 요약·폐업률, 폐업률 탭의 URL 값은 tab=area", async () => {
+  it("데스크톱 상세 탭은 요약·폐업률·업종, 폐업률 탭의 URL 값은 tab=area", async () => {
     home.fetchHomeCard.mockResolvedValue(CARD);
     home.fetchRegions.mockResolvedValue(DATA);
     await renderHome({ gu: "11200" });
     const tabs = within(screen.getByRole("navigation", { name: "상세 탭" })).getAllByRole("link");
-    expect(tabs.map((a) => a.textContent)).toEqual(["요약", "폐업률"]);
-    expect(tabs.map((a) => a.getAttribute("href"))).toEqual(["/?gu=11200", "/?gu=11200&tab=area"]);
+    expect(tabs.map((a) => a.textContent)).toEqual(["요약", "폐업률", "업종"]);
+    expect(tabs.map((a) => a.getAttribute("href"))).toEqual([
+      "/?gu=11200",
+      "/?gu=11200&tab=area",
+      "/?gu=11200&tab=biz",
+    ]);
   });
 
   it("구를 고르면 그 구의 값, 잘못된 구는 서울 전체", async () => {

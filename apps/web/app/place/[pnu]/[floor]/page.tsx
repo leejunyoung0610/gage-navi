@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 import { BaseRateCard } from "@/components/BaseRateCard";
 import { CorrectionButton, CorrectionProvider } from "@/components/CorrectionSheet";
+import { FloorBizCounts } from "@/components/FloorBizCounts";
 import { FloorChronicle } from "@/components/FloorChronicle";
 import { FloorTimeline } from "@/components/FloorTimeline";
 import { HelpfulPrompt } from "@/components/HelpfulPrompt";
@@ -84,6 +85,7 @@ export default async function FloorPage({ params }: { params: Params }) {
         <FloorChronicle history={data.history} dataAsOf={dataAsOf} />
         <BaseRateCard baseRate={data.base_rate} />
         <PlaceNotices notices={data.notices} pnu={data.pnu} />
+        <FloorBizCounts records={data.history} />
         <section aria-labelledby="timeline-title" className="space-y-2">
           <h2 id="timeline-title" className="font-bold">
             이 층을 거쳐간 가게 <span className="text-muted text-sm font-normal">최근 순</span>

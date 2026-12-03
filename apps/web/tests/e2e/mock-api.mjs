@@ -289,6 +289,94 @@ const searchMatch = {
   ),
 };
 
+// 업종 지표(T-119, docs/30 `GET /stats/biz-categories`). 업태 이름은 가상 예시, 숫자도 모두 가상 예시다.
+// 응답 순서 = 칩 순서(상위 5개 + 더 보기 이름순). 폐업률은 일부러 칩 순서와 다르게 넣었다
+const bizItem = (name, i, patch = {}) => ({
+  name,
+  featured: false,
+  is_other: false,
+  rare_recent: false,
+  closure_rate: {
+    status: "ok",
+    n: 3000 + i,
+    rate: (0.2 + ((i * 7) % 5) / 20).toFixed(4),
+    ci: [(0.19 + ((i * 7) % 5) / 20).toFixed(4), (0.21 + ((i * 7) % 5) / 20).toFixed(4)],
+    opened_year_min: 2005,
+    opened_year_max: 2023,
+  },
+  survival: {
+    status: "ok",
+    n: 3500 + i,
+    median_days: 1461 + i * 100,
+    ci_days: [1400 + i * 100, 1500 + i * 100],
+    opened_year_min: 2005,
+    opened_year_max: 2026,
+  },
+  open_now: {
+    seoul: 25 * (100 + i),
+    by_region: Object.fromEntries(
+      [
+        "11110",
+        "11140",
+        "11170",
+        "11200",
+        "11215",
+        "11230",
+        "11260",
+        "11290",
+        "11305",
+        "11320",
+        "11350",
+        "11380",
+        "11410",
+        "11440",
+        "11470",
+        "11500",
+        "11530",
+        "11545",
+        "11560",
+        "11590",
+        "11620",
+        "11650",
+        "11680",
+        "11710",
+        "11740",
+      ].map((code) => [code, 100 + i]),
+    ),
+  },
+  ...patch,
+});
+const bizCategories = {
+  parent: "11",
+  method_version: "2026.10.1",
+  evidence_key: "docs/10 §7.6",
+  rate_basis: {
+    snapshot_label: "2026-10",
+    as_of: "2026-10-07",
+    closure_cohort_from: "2005-01-01",
+    closure_cohort_to: "2023-10-08",
+    survival_cohort_from: "2005-01-01",
+    survival_cohort_to: "2026-10-07",
+    excluded_floor_scales: ["large"],
+    min_n: 200,
+  },
+  count_basis: { data_as_of: "2026-10-07", recent_from: "2016-10-07" },
+  region_codes: [],
+  categories: [
+    bizItem("가상한식", 1, { featured: true }),
+    bizItem("가상커피", 2, { featured: true }),
+    bizItem("가상호프", 3, { featured: true }),
+    bizItem("가상양식", 4, { featured: true }),
+    bizItem("가상휴게", 5, { featured: true }),
+    bizItem("기타", 6, { is_other: true }),
+    bizItem("나가상옛", 7, { rare_recent: true }),
+    bizItem("다가상긴", 8, {
+      survival: { ...bizItem("x", 8).survival, status: "not_reached", median_days: null, ci_days: [3000, null] },
+    }),
+  ],
+}; // prettier-ignore
+bizCategories.region_codes = Object.keys(bizCategories.categories[0].open_now.by_region);
+
 // 구별 지표(T-121, docs/30 `GET /stats/regions`). 구 코드·이름은 지도 칸 배치용이고 숫자는 모두 가상 예시다.
 // 반올림 각주(표시 상한이 서울과 같게 보임), 표본이 적어요, 폐업 처리 몰린 날 제외 수를 하나씩 넣었다
 const SIGUNGU = [
@@ -457,6 +545,9 @@ createServer((req, res) => {
       },
       meta: { request_id: META.request_id },
     });
+  }
+  if (path === "/api/v1/stats/biz-categories") {
+    return send(res, 200, { data: bizCategories, meta: { request_id: META.request_id } });
   }
   if (path === "/api/v1/stats/regions") {
     return send(res, 200, { data: regions, meta: { request_id: META.request_id } });
