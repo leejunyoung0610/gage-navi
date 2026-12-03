@@ -25,6 +25,13 @@ from app.location.stats.base_rate import (
     separated,
     wilson_ci,
 )
+from app.location.stats.biz_category import (
+    BizCategoriesOut,
+    biz_category_stats,
+    excluded_scales,
+    rate_cohort,
+    survival_cohort,
+)
 from app.location.stats.floor_scale import (
     RECORD_COUNT_RANGES,
     floor_record_count,
@@ -290,6 +297,8 @@ class ModelCardPayload(_Model):
     single_with_open_neighbor: OpenNeighborOut | None  # 사후 참고
     by_attribute: AttributeOut | None = None  # T-109 전 카드에는 없다
     by_region: RegionRatesOut | None = None  # 구별 3년 내 폐업률 (T-124 전 카드에는 없다)
+    # 업종별 3년 내 폐업률·절반이 닫기까지 기간 (T-119 전 카드에는 없다, docs/10 §7.6)
+    by_biz_category: BizCategoriesOut | None = None
 
 
 @dataclass(frozen=True)
@@ -581,7 +590,8 @@ def compute(
 ) -> Computation:
     """method_version `2026.10.1`: 기본 설정의 기준율·모형과 민감도 설정들, 판정.
 
-    `region_codes`(구 목록)를 주면 구별 3년 내 폐업률(`by_region`, docs/10 §7.5)도 계산한다.
+    `region_codes`(구 목록)를 주면 구별 3년 내 폐업률(`by_region`, docs/10 §7.5)과 업종별 지표
+    (`by_biz_category`, docs/10 §7.6)도 계산한다.
     """
     last_opened = cohort_to(as_of)
     default = Setting()
@@ -609,6 +619,7 @@ def compute(
     }
     scale = scale_at_open(records, as_of)
     scales = by_floor_scale(cohort, scale)
+    holds = {name: getattr(scales, name).holds for name in SCALES}
     rates = _scope_rates(cohort, by_sigungu=True)
     for name in SCALES:
         # 판정이 깨진 규모의 기준율은 저장하지 않는다 (docs/10 §7.3)
@@ -665,8 +676,13 @@ def compute(
         by_attribute=by_attribute(cohort),
         by_region=None
         if region_codes is None
-        else region_rates(
-            cohort, scale, {name: getattr(scales, name).holds for name in SCALES}, region_codes
+        else region_rates(cohort, scale, holds, region_codes),
+        by_biz_category=None
+        if region_codes is None
+        else biz_category_stats(
+            rate_cohort(records, as_of, scale, holds),
+            survival_cohort(records, as_of, scale, holds),
+            excluded_scales(holds),
         ),
     )
     return Computation(METHOD_VERSION, FOOD3, SINCE, last_opened, card, rates)
