@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 
-import { SITE_NAME } from "@/lib/share";
+import { SITE_NAME, SITE_TAGLINE } from "@/lib/share";
 import { COLORS } from "@/lib/tokens";
 
 // docs/40 §8
@@ -8,7 +8,8 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: SITE_NAME,
     short_name: SITE_NAME,
-    description: "자리 계약·정책자금·폐업 결정을 공공데이터와 공고 기준으로 도와요.",
+    // 지금 서비스가 하는 일만 적는다 — 보류 모듈(ADR-030)을 말하지 않는다(tests/unit/site-name.test.tsx)
+    description: `${SITE_TAGLINE}. 서울 식품 업소 인허가 공공데이터로 그 층의 가게 이력과, 비슷한 자리에서 새로 연 가게가 3년 안에 문을 닫은 비율을 보여 드려요.`,
     lang: "ko",
     start_url: "/",
     scope: "/",

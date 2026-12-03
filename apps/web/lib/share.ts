@@ -8,6 +8,12 @@ import type { Metadata } from "next";
 
 export const SITE_NAME = "가게내비";
 
+/** 자리 이력 기능의 설명 문구 (docs/00 §8 — 이름은 우산 이름, 기능마다 설명 문구를 붙인다. T-117) */
+export const SITE_TAGLINE = "도장 찍기 전에 보는 자리 이력";
+
+/** 홈 기본 제목. 하위 페이지는 "%s | 가게내비" 틀 */
+export const HOME_TITLE = `${SITE_NAME}: ${SITE_TAGLINE}`;
+
 export const HOME_DESCRIPTION =
   "서울 식품 업소 인허가 공공데이터로 그 층의 가게 이력과, 비슷한 이력의 자리에서 새로 연 가게가 3년 안에 문을 닫은 비율을 보여 드려요.";
 
@@ -18,7 +24,7 @@ export const OG_IMAGES = {
 } as const;
 
 type ShareInput = {
-  /** 페이지 제목(사이트 이름 없이). 홈은 `null` → 사이트 이름만 */
+  /** 페이지 제목(사이트 이름 없이). 홈은 `null` → HOME_TITLE(루트 레이아웃의 기본 제목) */
   title: string | null;
   description: string;
   image: keyof typeof OG_IMAGES;
@@ -26,7 +32,7 @@ type ShareInput = {
 
 /** title·description과 openGraph·twitter 메타. 이미지 URL은 루트 레이아웃의 `metadataBase`로 절대 주소가 된다 */
 export function shareMetadata({ title, description, image }: ShareInput): Metadata {
-  const shareTitle = title === null ? SITE_NAME : `${title} | ${SITE_NAME}`;
+  const shareTitle = title === null ? HOME_TITLE : `${title} | ${SITE_NAME}`;
   const images = [{ url: OG_IMAGES[image], width: 1200, height: 630, alt: SITE_NAME }];
   return {
     ...(title === null ? {} : { title }),
