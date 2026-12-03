@@ -14,7 +14,15 @@ import { MapLegend } from "@/components/home/MapLegend";
 import { RegionMap } from "@/components/home/RegionMap";
 import { RegionTable } from "@/components/home/RegionTable";
 import type { FloorScaleOut, HomeCard } from "@/lib/home";
-import { DEFAULT_STATE, homeHref, parseHomeState } from "@/lib/home-state";
+import {
+  DEFAULT_STATE,
+  MAX_PINS,
+  homeHref,
+  parseHomeState,
+  parsePins,
+  pinHref,
+  unpinHref,
+} from "@/lib/home-state";
 import {
   TEXT,
   needsRoundingNote,
@@ -182,6 +190,7 @@ describe("URL 상태 (docs/40 §4.1)", () => {
       gu: "11140",
       tab: "area",
       view: "table",
+      pins: [],
     });
   });
   it("잘못된 값은 서울 전체·기본값이에요", () => {
@@ -193,7 +202,41 @@ describe("URL 상태 (docs/40 §4.1)", () => {
   it("기본값은 URL에 쓰지 않아요", () => {
     expect(homeHref(DEFAULT_STATE)).toBe("/");
     expect(homeHref(DEFAULT_STATE, { gu: "11110", view: "table" })).toBe("/?gu=11110&view=table");
-    expect(homeHref({ gu: "11110", tab: "area", view: "map" }, { gu: null })).toBe("/?tab=area");
+    expect(homeHref({ gu: "11110", tab: "area", view: "map", pins: [] }, { gu: null })).toBe(
+      "/?tab=area",
+    );
+  });
+});
+
+describe("비교 pin (docs/40 §4.1 T-125)", () => {
+  const codes = ["11110", "11140", "11170", "11200"];
+  it("담은 순서 그대로 읽어요 — 정렬하지 않아요", () => {
+    expect(parsePins(["11170", "11110"], codes)).toEqual(["11170", "11110"]);
+    expect(parsePins("11140", codes)).toEqual(["11140"]);
+  });
+  it("잘못된 값·중복은 무시하고 앞에서부터 3곳까지만", () => {
+    expect(parsePins(["99999", "11170", "abc", "11170", "11110"], codes)).toEqual([
+      "11170",
+      "11110",
+    ]);
+    expect(parsePins(["11200", "11110", "11170", "11140"], codes)).toEqual([
+      "11200",
+      "11110",
+      "11170",
+    ]);
+    expect(parsePins(["11110"], [])).toEqual([]);
+  });
+  it("다른 링크도 pin을 이어 가고, 담기·빼기 링크는 순서를 지켜요", () => {
+    const state = { ...DEFAULT_STATE, gu: "11140", pins: ["11170", "11110"] };
+    expect(homeHref(state, { view: "table" })).toBe("/?gu=11140&view=table&pin=11170&pin=11110");
+    expect(pinHref(state, "11140")).toBe("/?gu=11140&pin=11170&pin=11110&pin=11140");
+    expect(pinHref(state, "11170")).toBeNull();
+    expect(unpinHref(state, "11170")).toBe("/?gu=11140&pin=11110");
+  });
+  it("3곳이 차면 담기 링크가 없어요", () => {
+    const full = { ...DEFAULT_STATE, pins: ["11110", "11140", "11170"] };
+    expect(full.pins).toHaveLength(MAX_PINS);
+    expect(pinHref(full, "11200")).toBeNull();
   });
 });
 

@@ -5,7 +5,7 @@
  * - 화면 숫자는 모두 응답에서 만든다. 구 이름·코드를 판정에 쓰지 않는다(반올림 각주도 표시값 비교로)
  */
 import type { components } from "@/lib/api/types";
-import { formatRate, formatRateCi, formatSnapshotLabel } from "@/lib/format";
+import { formatCount, formatRate, formatRateCi, formatSnapshotLabel } from "@/lib/format";
 
 type Schemas = components["schemas"];
 export type RegionsData = Schemas["RegionsData"];
@@ -168,4 +168,33 @@ export function isScaleKey(value: string): value is ScaleKey {
 /** 한 달 창 `"2026-09"` → `2026년 9월` (docs/10 §7.5 — 응답의 달을 그대로) */
 export function monthLabel(month: string): string {
   return formatSnapshotLabel(month);
+}
+
+/** 올렸을 때 미리보기 한 칸 (T-125). 서버가 응답에서 만든 글자만 — 조각은 숫자를 만들지 않는다 */
+export interface TilePreview {
+  code: string;
+  lines: string[];
+}
+
+/**
+ * 미리보기 글자 (docs/40 §4.1 "T-125에서 정한 것"): 구 이름, 3년 내 폐업률·신뢰구간, 구간 이름(서울 기준),
+ * 지금 영업 중·기록 수. 모두 응답 값이고 §6 형식이다
+ */
+export function previewsOf(regions: readonly RegionItem[]): TilePreview[] {
+  return regions.map((item) => {
+    const text = rateText(item.closure_rate);
+    const lines = [item.name];
+    if (text.kind === "ok") {
+      lines.push(`3년 내 폐업률 ${text.rate} ${text.ci}`);
+      if (text.band) lines.push(BAND_TEXT[text.band].label);
+    } else {
+      lines.push(`3년 내 폐업률 ${text.kind === "insufficient" ? TEXT.insufficient : TEXT.notYet}`);
+    }
+    if (item.counts) {
+      lines.push(
+        `지금 영업 중 ${formatCount(item.counts.open_now)}곳 · 기록 ${formatCount(item.counts.records)}건`,
+      );
+    }
+    return { code: item.code, lines };
+  });
 }
