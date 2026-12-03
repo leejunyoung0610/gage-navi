@@ -267,6 +267,12 @@
 ## 8. PWA
 
 - `app/manifest.ts`: name "가게내비", short_name "가게내비", display `standalone`, 시작 URL `/`, 아이콘 192/512(maskable 포함)
+  - 서비스 이름 "가게내비" 확정(T-117, 2026-12-04 사용자 결정 — "(가칭)" 뺌). 화면 머리글·manifest·메타데이터(title·applicationName·appleWebApp)는 `lib/share.ts`의 `SITE_NAME` 하나를 쓴다(`tests/unit/site-name.test.tsx`)
+- 앱 아이콘(T-117, 2026-12-04 사용자 결정): 둥근 사각형 안의 흰 위치 핀, 바탕 `brand`(ADR-032). **brand와 흰색만** 쓴다 — `signal`은 화면의 선택 표시 전용이라 쓰지 않는다. 만드는 스크립트 `apps/web/scripts/make-icons.mjs` 하나로 5장을 만든다(색은 `COLOR`, 그림은 `art()`만 고치면 모양이 바뀐다)
+  - `icon-192.png`·`icon-512.png`: manifest "any" 겸 파비콘, 모서리 밖은 투명
+  - `icon-maskable-192.png`·`icon-maskable-512.png`: 바탕을 꽉 채우고 핀은 가운데 안전 영역(지름 80%) 안 — 넘으면 스크립트가 멈춘다
+  - `apple-touch-icon.png`(180): 투명도 채널 없는 RGB
+  - 검사: `tests/unit/icons.test.ts`가 만든 PNG를 읽어 크기·색(brand–흰색 밖 없음)·안전 영역·RGB를 확인한다. 아이콘을 다시 만들면 `make-og.mjs`도 다시 돌린다(OG 이미지가 `icon-512.png`를 쓴다)
 - Serwist 서비스 워커: 정적 자산 캐시 우선, `/place/*` 네트워크 우선(실패 시 캐시), `/api/v1/*/evaluate`는 캐시 금지
 - iOS 홈 화면 추가 안내는 두 번째 방문부터 1회만
 - 서비스 워커는 프로덕션 빌드에서만 만든다(개발 서버에서는 꺼짐). 설치 가능 여부는 e2e `tests/e2e/pwa.spec.ts`가 Chrome 판정(`Page.getInstallabilityErrors`)으로 확인한다 — Lighthouse 12부터 PWA 항목이 없어졌다(T-030)
@@ -327,3 +333,4 @@
   - (T-107, 2026-12-01 — 대체됨) 처음 만든 이미지는 글자 없이 앱 아이콘 + 장식 띠였다
   - 만드는 스크립트: `apps/web/scripts/make-og.mjs` 층별로 다른 내용은 title·description 글자로만 낸다(2026-12-01 사용자 결정). 층·건물별 동적 공유 이미지는 T-038 범위다(상호 금지, OFL 글꼴, 판정 기간 배포 규칙 — docs/70 §5)
 - 파비콘: 기존 앱 아이콘(`public/icons/icon-192.png`)을 그대로 쓴다(루트 레이아웃 `icons.icon`)
+- 색(T-117, 2026-12-04): 소개 글자 `brand`, 이름 글자 `ink` — `make-og.mjs`의 `COLOR`는 `lib/tokens.ts` 값과 같다(`tests/unit/icons.test.ts`가 비교). 처음 만든 이미지는 옛 청록(`#0f766e`)이었다

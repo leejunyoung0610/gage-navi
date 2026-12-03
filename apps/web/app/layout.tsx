@@ -7,7 +7,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { VisitMeasure } from "@/components/VisitMeasure";
 import { pageRobots } from "@/lib/indexing";
 import { COLORS } from "@/lib/tokens";
-import { metadataBase } from "@/lib/share";
+import { metadataBase, SITE_NAME } from "@/lib/share";
 
 import { Providers } from "./providers";
 
@@ -19,13 +19,13 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   metadataBase: metadataBase(),
-  title: { default: "가게내비", template: "%s | 가게내비" },
-  applicationName: "가게내비",
+  title: { default: SITE_NAME, template: `%s | ${SITE_NAME}` },
+  applicationName: SITE_NAME,
   // 기본은 noindex. 색인 허용 범위(홈·방법론·기록 2건 이상 층)는 각 페이지가 덮어쓴다 (docs/40 §9)
   robots: pageRobots(false),
   // 파비콘은 앱 아이콘과 같은 그림 (docs/40 §12)
   icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
-  appleWebApp: { capable: true, title: "가게내비", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: SITE_NAME, statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
