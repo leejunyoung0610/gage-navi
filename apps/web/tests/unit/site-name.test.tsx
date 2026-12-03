@@ -15,18 +15,16 @@ import { HOME_DESCRIPTION, HOME_TITLE, SITE_NAME, SITE_TAGLINE, shareMetadata } 
 
 const repo = join(import.meta.dirname, "../../../..");
 
-/** docs/40 §6 "금지 표현" 줄을 그대로 읽는다(목록을 테스트에 따로 베끼지 않는다) */
-function bannedFromDocs(): string[] {
+/** docs/40 §6의 목록 줄(`- **{label}**: a, b, …`)을 그대로 읽는다(목록을 테스트에 따로 베끼지 않는다) */
+function listFromDocs(label: string): string[] {
   const doc = readFileSync(join(repo, "docs/40-frontend.md"), "utf8");
-  const line = /^- \*\*금지 표현\*\*: (.+)$/m.exec(doc)?.[1] ?? "";
+  const line =
+    new RegExp(`^\\s*- \\*\\*${label}\\*\\*(?:\\([^)]*\\))?: (.+)$`, "m").exec(doc)?.[1] ?? "";
   return line
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
 }
-
-/** 보류 모듈(정책자금·폐업 지원·공고 — ADR-030)을 가리키는 말 */
-const HELD_MODULE_WORDS = ["정책자금", "자금", "대출", "보증", "폐업", "공고", "지원사업", "신청"];
 
 describe("서비스 이름", () => {
   it("README 제목에 (가칭)이 없고 이름이 같다", () => {
@@ -64,10 +62,21 @@ describe("서비스 이름", () => {
   });
 
   it("manifest 설명·설명 문구에 금지 표현과 보류 모듈 말이 없다 (docs/40 §6, ADR-030)", () => {
-    const banned = bannedFromDocs();
+    const banned = listFromDocs("금지 표현");
+    // 보류 모듈 말은 서비스 이름·설명 문구·manifest·홈 제목에만 적용한다(화면 본문의 통계 용어는 대상 아님)
+    const held = listFromDocs("보류 모듈 말");
     expect(banned).toContain("망한 자리"); // docs/40 §6 줄을 제대로 읽었는지
-    for (const text of [manifest().description ?? "", SITE_TAGLINE, HOME_TITLE]) {
-      for (const word of [...banned, ...HELD_MODULE_WORDS]) expect(text, word).not.toContain(word);
+    expect(held).toEqual(expect.arrayContaining(["정책자금", "폐업", "공고"]));
+    const m = manifest();
+    for (const text of [
+      SITE_NAME,
+      m.name ?? "",
+      m.short_name ?? "",
+      m.description ?? "",
+      SITE_TAGLINE,
+      HOME_TITLE,
+    ]) {
+      for (const word of [...banned, ...held]) expect(text, word).not.toContain(word);
     }
   });
 });
