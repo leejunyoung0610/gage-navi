@@ -53,7 +53,8 @@ export function AreaDetail({
         <p className="text-sm">
           {formatDate(basis.cohort_from)}~{formatDate(basis.cohort_to)}에 문을 연 가게 중 3년 안에
           폐업 신고한 비율이에요.
-          {excluded ? ` ${excluded} 기록은 뺐어요.` : ""}
+          {excluded ? ` ${excluded} 기록은 뺐어요.` : ""} {formatDate(basis.as_of)} 데이터
+          기준이에요.
         </p>
       ) : null}
       <p className="text-sm">{TEXT.reference}</p>

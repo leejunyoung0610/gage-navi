@@ -163,3 +163,24 @@ def test_routers_use_previous_month_card_after_rollback(
     biz = api.get("/api/v1/stats/biz-categories?parent=11").json()["data"]
     assert biz["rate_basis"]["snapshot_label"] == "2026-10"
     assert json.loads(oct_card)["data"]["snapshot_label"] == "2026-10"
+
+
+def test_failed_stats_keep_card_dates_next_to_rates(engine: AsyncEngine, api: TestClient) -> None:
+    """새 달 정규화는 됐는데 기준율 계산이 실패해(판정이 깨져 저장 안 함) 카드가 앞 달인 상태.
+
+    기록 쪽 기준일은 새 달, 폐업률·구별·업종별 값의 기준일은 카드(앞 달)로 따로 나와야 한다.
+    """
+    oct_card = _card_payload("2026-10", date(2026, 10, 7))
+    asyncio.run(
+        _run(engine, *_snapshot_rows(OCT), _card("2026-10", oct_card), *_snapshot_rows(DEC))
+    )
+    stats = api.get("/api/v1/stats/model-card").json()["data"]
+    assert stats["coverage"]["data_as_of"] == "2026-12-02"
+    assert stats["model_card"]["data"]["as_of"] == "2026-10-07"
+    regions = api.get("/api/v1/stats/regions?level=sigungu&parent=11").json()["data"]
+    assert regions["count_basis"]["data_as_of"] == "2026-12-02"
+    assert regions["closure_rate_basis"]["as_of"] == "2026-10-07"
+    assert regions["closure_rate_basis"]["snapshot_label"] == "2026-10"
+    biz = api.get("/api/v1/stats/biz-categories?parent=11").json()["data"]
+    assert biz["count_basis"]["data_as_of"] == "2026-12-02"
+    assert biz["rate_basis"]["as_of"] == "2026-10-07"
