@@ -166,7 +166,7 @@ git status --short reports/
 
 | 단계 | 확인할 출력 | 로컬 시간 | 최대 메모리 (잡 / db) |
 |---|---|---|---|
-| `alembic current` | `0009_measure (head)` | 2초 | — / 47MiB |
+| `alembic current` | `0010_snapshot_rolled_back (head)` (T-114 전 측정 때는 `0009_measure`) | 2초 | — / 47MiB |
 | 법정동 | `"file_rows": 20561, "table_rows": 20561, "seoul_rows": 493` | 9초 | 69MiB / 57MiB |
 | 일반음식점 | `"snapshot_id": 1`, `"row_count": 539589`, `"non_seoul_address_rows": 14`, `"skipped": false` | 14초 | 90MiB / 296MiB |
 | 휴게음식점 | `"snapshot_id": 2`, `"row_count": 147631`, `"non_seoul_address_rows": 9` | 4초 | 53MiB / 256MiB |
@@ -375,7 +375,7 @@ deploy/restore-check.sh /tmp/restore-check/gagenavi-YYYYMMDD-HHMM.dump
 rm -r /tmp/restore-check
 ```
 
-확인할 출력: 처음에 `NOTICE: database "gagenavi_restore_check" does not exist, skipping`이 나올 수 있다(정상). 표마다 `live`와 `restored`가 같고 `same yes`, `alembic live=0009_measure restored=0009_measure`, 마지막 줄 `result PASS`. 출력은 표 이름과 행 수뿐이다. 이 출력을 T-081 PR에 붙인다.
+확인할 출력: 처음에 `NOTICE: database "gagenavi_restore_check" does not exist, skipping`이 나올 수 있다(정상). 표마다 `live`와 `restored`가 같고 `same yes`, `alembic live=0010_snapshot_rolled_back restored=0010_snapshot_rolled_back`(T-114 전 측정 때는 `0009_measure`), 마지막 줄 `result PASS`. 출력은 표 이름과 행 수뿐이다. 이 출력을 T-081 PR에 붙인다.
 
 크기 참고 (로컬, 2026-10-21 — 5단계 적재 직후의 새 DB)
 
@@ -399,4 +399,4 @@ deploy/job.sh measure_demand --start <배포일> --end <오늘> --daily-only
 
 ## 월 1회 데이터 갱신
 
-5단계의 인허가 세 줄(새 다운로드 폴더) → `normalize_licenses` → `flag_stale_suspects` → `build_history` → `compute_base_rates` 순서. 사람이 포털에서 내려받은 뒤 실행한다(ADR-025, 자동화는 제안 티켓 T-100).
+순서·확인 항목·되돌리기는 `docs/runbooks/monthly-refresh.md`(T-114). 사람이 포털에서 내려받은 뒤 실행한다(ADR-025, 자동화는 제안 티켓 T-100). **되돌릴 때 12단계(백업 전체 복원)를 쓰지 않는다** — 그 사이의 정정 요청·숨김·방문 측정까지 되돌린다.

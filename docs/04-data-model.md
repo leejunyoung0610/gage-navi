@@ -1,6 +1,6 @@
 # 04. 데이터 모델 (PostgreSQL 16 + PostGIS)
 
-> 마이그레이션은 Alembic으로만. §2 = `0001_location`(T-003) + `0003_normalize`(T-016: `license_record.no_fixed_place`, `closure_surge_day`) + `0004_stale_area`(T-017: `license_record.stale_area_match`) + `0005_prior_ex_surge`(T-018: `record_prior.prior_closures_floor_ex_surge`) + `0006_floor_scale`(T-019b: `floor_summary.max_concurrent`, `record_prior.max_concurrent_at_open`, `base_rate.floor_scale`), §3 = `0002_rules`(T-005). `0007_admin_auth`(T-023)는 §2 `correction_request.revalidated_at`과 §3 `admin_user` 잠금 컬럼·`admin_session`을 더한다. `0009_measure`(T-104)는 §2 `measure_daily_count`를 더한다. 아래 DDL은 기준 명세이며, 구현 시 이름·타입·제약을 그대로 따른다. 변경은 이 문서를 먼저 고친다.
+> 마이그레이션은 Alembic으로만. §2 = `0001_location`(T-003) + `0003_normalize`(T-016: `license_record.no_fixed_place`, `closure_surge_day`) + `0004_stale_area`(T-017: `license_record.stale_area_match`) + `0005_prior_ex_surge`(T-018: `record_prior.prior_closures_floor_ex_surge`) + `0006_floor_scale`(T-019b: `floor_summary.max_concurrent`, `record_prior.max_concurrent_at_open`, `base_rate.floor_scale`), §3 = `0002_rules`(T-005). `0007_admin_auth`(T-023)는 §2 `correction_request.revalidated_at`과 §3 `admin_user` 잠금 컬럼·`admin_session`을 더한다. `0009_measure`(T-104)는 §2 `measure_daily_count`를 더한다. `0010_snapshot_rolled_back`(T-114)은 §2 `data_snapshot.status`에 `rolled_back`을 더한다. 아래 DDL은 기준 명세이며, 구현 시 이름·타입·제약을 그대로 따른다. 변경은 이 문서를 먼저 고친다.
 
 ## 1. 공통 규칙
 
@@ -25,8 +25,12 @@ CREATE TABLE data_snapshot (
   row_count         INT NOT NULL,
   file_sha256       TEXT,
   validation        JSONB NOT NULL DEFAULT '{}'::jsonb,   -- docs/50 §2 검사 결과
-  status            TEXT NOT NULL CHECK (status IN ('loaded','validated','failed'))
+  status            TEXT NOT NULL CHECK (status IN ('loaded','validated','failed','rolled_back'))
 );
+-- status: loaded(적재) → validated(정규화 통과) / failed(검증 실패).
+-- rolled_back(T-114): 운영자가 `jobs.rollback_snapshot`으로 되돌린 스냅샷. "현재 스냅샷"(종류별 최신 validated,
+--   `app/core/snapshot.py`)과 정규화 대상(종류별 최신 loaded·validated)에서 빠진다. 원본 행(license_raw)은 남긴다.
+--   같은 파일을 다시 적용하려면 `jobs.ingest_licenses --reapply`(새 스냅샷으로 다시 적재)
 
 -- 원본 행 보관 (컬럼명 원문 그대로)
 CREATE TABLE license_raw (

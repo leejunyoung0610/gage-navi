@@ -18,6 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 LICENSE_TYPES = ("general_restaurant", "rest_restaurant", "bakery")
+ROLLED_BACK = "rolled_back"  # docs/04 data_snapshot.status (T-114)
 SOURCE_FILE = "license_file"
 
 MGMT_NO = "관리번호"
@@ -106,10 +107,14 @@ def parse_source_time(value: str) -> datetime | None:
         return None
 
 
-async def ingest_file(engine: AsyncEngine, license_type: str, path: Path) -> IngestResult:
+async def ingest_file(
+    engine: AsyncEngine, license_type: str, path: Path, *, reapply: bool = False
+) -> IngestResult:
     """파일 하나를 `data_snapshot` 1행 + `license_raw` N행으로 적재한다 (한 트랜잭션).
 
     같은 내용의 파일(`file_sha256`)이 이미 적재돼 있으면 그 스냅샷을 돌려주고 끝낸다.
+    그 스냅샷이 되돌린 것(`rolled_back`, T-114)이면 `reapply`일 때만 새 스냅샷으로 다시 적재하고,
+    아니면 `LicenseFileError`로 멈춘다(되돌린 파일을 모르고 다시 적용하지 않게).
     """
     if license_type not in LICENSE_TYPES:
         raise LicenseFileError(f"알 수 없는 인허가 종류: {license_type}")
@@ -119,14 +124,20 @@ async def ingest_file(engine: AsyncEngine, license_type: str, path: Path) -> Ing
         existing = (
             await conn.execute(
                 text(
-                    "SELECT id, row_count, source_updated_max, validation FROM data_snapshot "
+                    "SELECT id, row_count, source_updated_max, validation, status "
+                    "FROM data_snapshot "
                     "WHERE source = :source AND license_type = :license_type "
                     "AND file_sha256 = :sha AND status <> 'failed' ORDER BY id DESC LIMIT 1"
                 ),
                 {"source": SOURCE_FILE, "license_type": license_type, "sha": info.sha256},
             )
         ).first()
-        if existing is not None:
+        if existing is not None and existing.status == ROLLED_BACK and not reapply:
+            raise LicenseFileError(
+                f"같은 파일의 스냅샷 #{existing.id}은 되돌린 스냅샷이에요. "
+                "다시 적용하려면 --reapply를 주세요 (docs/runbooks/monthly-refresh.md)."
+            )
+        if existing is not None and existing.status != ROLLED_BACK:
             return IngestResult(
                 snapshot_id=existing.id,
                 row_count=existing.row_count,
