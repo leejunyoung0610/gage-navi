@@ -2,10 +2,12 @@ import Link from "next/link";
 
 import { HomeCoverage } from "@/components/HomeCoverage";
 import { AreaDetail } from "@/components/home/AreaDetail";
+import { BizSection } from "@/components/home/BizSection";
 import { ExamplePlaceLink, HomeFeatures } from "@/components/home/HomeExtras";
 import { FloorScaleRates } from "@/components/home/FloorScaleRates";
 import { HomeKeyNumbers } from "@/components/home/HomeKeyNumbers";
 import { PinControl, PinList } from "@/components/home/PinCompare";
+import type { BizCategoriesData } from "@/lib/biz";
 import type { HomeCard } from "@/lib/home";
 import { homeHref, type HomeState, type HomeTab } from "@/lib/home-state";
 import { TEXT, type RegionItem, type RegionsData } from "@/lib/regions";
@@ -18,6 +20,8 @@ export interface HomeModel {
   /** 고른 구, 없으면 서울 전체. 응답이 없으면 `null` */
   area: RegionItem | null;
   card: HomeCard;
+  /** 업종 응답 (T-119). 읽지 못하면 `null` */
+  biz: BizCategoriesData | null;
 }
 
 /** 고른 곳이 구이면 서울 값(각주·비교용), 서울이면 `null` */
@@ -102,6 +106,12 @@ export function HomeSheet({ model }: { model: HomeModel }) {
         <div className="space-y-6 pt-2">
           <p className="text-muted">{HOME_DESCRIPTION}</p>
           <Area model={model} prefix="sheet" />
+          <BizSection
+            data={model.biz}
+            state={model.state}
+            areaName={areaName(model)}
+            headingId="sheet-biz"
+          />
           <Extras model={model} prefix="sheet" />
         </div>
       </details>
@@ -110,10 +120,10 @@ export function HomeSheet({ model }: { model: HomeModel }) {
 }
 
 // "area" 탭 이름은 "폐업률"(2026-12-03 사용자 결정 — 법정동 목록으로 읽히지 않게). URL 값은 그대로
-const TAB_LABELS: Record<HomeTab, string> = { summary: "요약", area: "폐업률" };
+const TAB_LABELS: Record<HomeTab, string> = { summary: "요약", area: "폐업률", biz: "업종" };
 
 /**
- * 데스크톱 오른쪽 상세 (docs/40 §4.1, 1024px 이상). 탭 = 요약·폐업률(업종은 T-119 뒤). 탭은 링크(`?tab=`)
+ * 데스크톱 오른쪽 상세 (docs/40 §4.1, 1024px 이상). 탭 = 요약·폐업률·업종(T-119). 탭은 링크(`?tab=`)
  */
 export function DesktopPanel({ model }: { model: HomeModel }) {
   const { state } = model;
@@ -149,8 +159,15 @@ export function DesktopPanel({ model }: { model: HomeModel }) {
             <KeyNumbers model={model} />
             <Extras model={model} prefix="panel" />
           </>
-        ) : (
+        ) : state.tab === "area" ? (
           <Area model={model} prefix="panel" />
+        ) : (
+          <BizSection
+            data={model.biz}
+            state={state}
+            areaName={areaName(model)}
+            headingId="panel-biz"
+          />
         )}
       </div>
     </section>
