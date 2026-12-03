@@ -268,6 +268,8 @@
 
 - `app/manifest.ts`: name "가게내비", short_name "가게내비", display `standalone`, 시작 URL `/`, 아이콘 192/512(maskable 포함)
   - 서비스 이름 "가게내비" 확정(T-117, 2026-12-04 사용자 결정 — "(가칭)" 뺌). 화면 머리글·manifest·메타데이터(title·applicationName·appleWebApp)는 `lib/share.ts`의 `SITE_NAME` 하나를 쓴다(`tests/unit/site-name.test.tsx`)
+  - 설명 문구 "도장 찍기 전에 보는 자리 이력"(`SITE_TAGLINE`, docs/00 §8). 홈 기본 제목은 "가게내비: 도장 찍기 전에 보는 자리 이력"(`HOME_TITLE` — 홈 og:title도 같다), 하위 페이지 제목 틀은 "%s | 가게내비" 그대로
+  - manifest `description`: 설명 문구 + 홈 설명과 같은 사실만 짧게("…. 서울 식품 업소 인허가 공공데이터로 그 층의 가게 이력과, 비슷한 자리에서 새로 연 가게가 3년 안에 문을 닫은 비율을 보여 드려요."). 보류 모듈(정책자금·폐업 지원·공고, ADR-030)을 말하지 않는다 — 처음 값 "자리 계약·정책자금·폐업 결정을 공공데이터와 공고 기준으로 도와요."를 T-117에서 바꿨다. §6 금지 표현과 보류 모듈 말은 `tests/unit/site-name.test.tsx`가 검사한다(§6 금지 표현 줄을 그대로 읽는다)
 - 앱 아이콘(T-117, 2026-12-04 사용자 결정): 둥근 사각형 안의 흰 위치 핀, 바탕 `brand`(ADR-032). **brand와 흰색만** 쓴다 — `signal`은 화면의 선택 표시 전용이라 쓰지 않는다. 만드는 스크립트 `apps/web/scripts/make-icons.mjs` 하나로 5장을 만든다(색은 `COLOR`, 그림은 `art()`만 고치면 모양이 바뀐다)
   - `icon-192.png`·`icon-512.png`: manifest "any" 겸 파비콘, 모서리 밖은 투명
   - `icon-maskable-192.png`·`icon-maskable-512.png`: 바탕을 꽉 채우고 핀은 가운데 안전 영역(지름 80%) 안 — 넘으면 스크립트가 멈춘다
