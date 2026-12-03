@@ -369,6 +369,7 @@ const bizCategories = {
     bizItem("가상양식", 4, { featured: true }),
     bizItem("가상휴게", 5, { featured: true }),
     bizItem("기타", 6, { is_other: true }),
+    bizItem("기타 가상휴게", 9, { is_other: true }),
     bizItem("나가상옛", 7, { rare_recent: true }),
     bizItem("다가상긴", 8, {
       survival: { ...bizItem("x", 8).survival, status: "not_reached", median_days: null, ci_days: [3000, null] },

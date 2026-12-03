@@ -296,8 +296,8 @@
 ```
 (값은 형식 설명용이다)
 - `parent`는 `11`(서울)만 지원한다. 그 밖의 값은 422 `VALIDATION_ERROR`(`details.fields.parent` = `"unsupported_value"`)
-- `categories`: 이력에 보이는 기록 `H`(docs/10 §7.5)에 1건 이상 있는 업태(원문 이름 그대로, 빈 업태 없음). **화면에 그릴 순서 그대로**다 — `featured = true`(상위 칩) 최대 5개가 서울 지금 영업 중 수 많은 순(같으면 이름 코드 포인트 순, `기타` 제외), 그 뒤 나머지(`featured = false`, "더 보기")가 이름 코드 포인트 순. 폐업률·생존 기간 순으로 줄 세우지 않고 순위·점수 필드가 없다(ADR-005)
-  - `is_other`: 이름이 정확히 `기타`(화면 "원천 분류상 기타예요"). `rare_recent`: `H` 중 `recent_from`(데이터 기준일 − 3,652일) 이후 개업이 그 업태 기록의 1% 미만(화면 각주)
+- `categories`: 이력에 보이는 기록 `H`(docs/10 §7.5)에 1건 이상 있는 업태(원문 이름 그대로, 빈 업태 없음). **화면에 그릴 순서 그대로**다 — `featured = true`(상위 칩) 최대 5개가 서울 지금 영업 중 수 많은 순(같으면 이름 코드 포인트 순, `is_other` 업태 제외), 그 뒤 나머지(`featured = false`, "더 보기")가 이름 코드 포인트 순. 폐업률·생존 기간 순으로 줄 세우지 않고 순위·점수 필드가 없다(ADR-005)
+  - `is_other`: 이름이 `기타`이거나 `기타 `로 시작(2026-12-03 개정, docs/10 §7.6 — 화면 "원천 분류상 기타예요"). `rare_recent`: `H` 중 `recent_from`(데이터 기준일 − 3,652일) 이후 개업이 그 업태 기록의 1% 미만(화면 각주)
 - `closure_rate`(3년 내 폐업률)·`survival`(절반이 닫기까지 기간): 최신 모형 카드의 `by_biz_category`에서 읽는다. 서울 전체 값이다
   - `closure_rate.status` = `ok` / `insufficient_sample`(n < 200) / `excluded_from_base_rate`(편의점 — 화면 "기준율 통계에서 빼는 업태예요"). `ok`가 아니면 `rate`·`ci`·개업연도가 `null`이고 `n`만 있다(편의점은 0)
   - `survival.status` = `ok` / `not_reached`(생존이 50% 아래로 내려가지 않음 — 화면 "아직 절반이 닫히지 않았어요", `median_days` `null`, 개업연도는 있다) / `insufficient_sample` / `excluded_from_base_rate`. `ci_days`는 `[아래, 위]` 일수, 끝을 구할 수 없으면 그 끝이 `null`(화면 "구할 수 없음")

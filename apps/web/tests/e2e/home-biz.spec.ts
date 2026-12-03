@@ -22,9 +22,10 @@ test.describe("1280px 업종 탭", () => {
     const panel = page.getByRole("region", { name: "서울 전체", exact: true }).last();
     const top = panel.getByRole("list", { name: "업종 고르기" }).getByRole("link");
     await expect(top).toHaveText(["가상한식", "가상커피", "가상호프", "가상양식", "가상휴게"]);
-    await panel.getByText("업종 3개 더 보기").click();
+    await panel.getByText("업종 4개 더 보기").click();
     await expect(panel.getByRole("list", { name: "업종 더 보기" }).getByRole("link")).toHaveText([
       "기타",
+      "기타 가상휴게",
       "나가상옛",
       "다가상긴",
     ]);
@@ -36,6 +37,15 @@ test.describe("1280px 업종 탭", () => {
       "aria-current",
       "true",
     );
+  });
+
+  test("'기타 '로 시작하는 업태는 더 보기에 설명과 함께", async ({ page }) => {
+    await page.goto(`/?tab=biz&biz=${encodeURIComponent("기타 가상휴게")}`);
+    const panel = page.getByRole("region", { name: "서울 전체", exact: true }).last();
+    await expect(
+      panel.getByRole("list", { name: "업종 고르기" }).getByRole("link", { name: /기타/ }),
+    ).toHaveCount(0);
+    await expect(panel).toContainText("원천 분류상 기타예요");
   });
 
   test("구를 고르면 그 구의 영업 중 수, 절반이 닫히지 않은 업종 문구", async ({ page }) => {
