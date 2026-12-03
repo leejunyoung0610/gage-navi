@@ -26,50 +26,57 @@ export function RegionMap({
 }) {
   const tiles = placeTiles(regions);
   return (
-    <ul
-      aria-label="서울 구 지도 — 구를 고르면 그 구의 값을 보여 드려요"
-      className="grid gap-1"
-      style={{ gridTemplateColumns: `repeat(${HOME_REGION_LEVEL.columns}, minmax(0, 1fr))` }}
-    >
-      {tiles.map(({ item, column, row }) => {
-        const closure = item.closure_rate;
-        const ok = closure?.status === "ok" && closure.rate !== null;
-        const band = ok ? closure.band : null;
-        const selected = state.gu === item.code;
-        return (
-          <li
-            key={item.code}
-            style={{ gridColumnStart: column + 1, gridRowStart: row + 1 }}
-            className="min-w-0"
-          >
-            <Link
-              href={homeHref(state, { gu: item.code })}
-              aria-label={tileLabel(item)}
-              aria-current={selected ? "true" : undefined}
-              data-band={band ?? "none"}
-              className={`flex min-h-16 flex-col items-center justify-center rounded-md border-2 px-0.5 py-1 text-center leading-tight ${
-                band ? BAND_TEXT[band].tile : NO_BAND_TILE
-              } ${selected ? "outline-signal outline-3 outline-offset-1" : ""}`}
+    // 바깥 상자는 미리보기(T-125 조각)를 칸 옆에 놓는 기준 자리
+    <div className="relative">
+      <ul
+        aria-label="서울 구 지도 — 구를 고르면 그 구의 값을 보여 드려요"
+        data-region-map
+        className="grid gap-1"
+        style={{ gridTemplateColumns: `repeat(${HOME_REGION_LEVEL.columns}, minmax(0, 1fr))` }}
+      >
+        {tiles.map(({ item, column, row }) => {
+          const closure = item.closure_rate;
+          const ok = closure?.status === "ok" && closure.rate !== null;
+          const band = ok ? closure.band : null;
+          const selected = state.gu === item.code;
+          return (
+            <li
+              key={item.code}
+              style={{ gridColumnStart: column + 1, gridRowStart: row + 1 }}
+              className="min-w-0"
             >
-              <span aria-hidden="true" className="text-xs font-semibold break-all">
-                {shortName(item.name)}
-              </span>
-              <span aria-hidden="true" className="text-xs">
-                {closure?.status === "insufficient_sample"
-                  ? TEXT.insufficient
-                  : ok && closure.rate !== null
-                    ? formatRate(closure.rate)
-                    : null}
-              </span>
-              {band ? (
-                <span aria-hidden="true" className="text-xs">
-                  {BAND_TEXT[band].short}
+              <Link
+                href={homeHref(state, { gu: item.code })}
+                aria-label={tileLabel(item)}
+                aria-current={selected ? "true" : undefined}
+                data-band={band ?? "none"}
+                data-code={item.code}
+                data-col={column}
+                data-row={row}
+                className={`flex min-h-16 flex-col items-center justify-center rounded-md border-2 px-0.5 py-1 text-center leading-tight ${
+                  band ? BAND_TEXT[band].tile : NO_BAND_TILE
+                } ${selected ? "outline-signal outline-3 outline-offset-1" : ""}`}
+              >
+                <span aria-hidden="true" className="text-xs font-semibold break-all">
+                  {shortName(item.name)}
                 </span>
-              ) : null}
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
+                <span aria-hidden="true" className="text-xs">
+                  {closure?.status === "insufficient_sample"
+                    ? TEXT.insufficient
+                    : ok && closure.rate !== null
+                      ? formatRate(closure.rate)
+                      : null}
+                </span>
+                {band ? (
+                  <span aria-hidden="true" className="text-xs">
+                    {BAND_TEXT[band].short}
+                  </span>
+                ) : null}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }

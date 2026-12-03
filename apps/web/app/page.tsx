@@ -4,13 +4,15 @@ import { connection } from "next/server";
 
 import { HomeAddressSearch } from "@/components/HomeAddressSearch";
 import { DesktopPanel, HomeSheet, type HomeModel } from "@/components/home/HomeDetail";
+import { MapEnhance } from "@/components/home/MapEnhance";
 import { MapLegend } from "@/components/home/MapLegend";
+import { PinList } from "@/components/home/PinCompare";
 import { RegionMap } from "@/components/home/RegionMap";
 import { RegionTable } from "@/components/home/RegionTable";
 import { fetchHomeCard, fetchRegions } from "@/lib/home";
 import { homeHref, parseHomeState, type HomeView, type SearchParams } from "@/lib/home-state";
 import { pageRobots } from "@/lib/indexing";
-import { TEXT } from "@/lib/regions";
+import { TEXT, previewsOf } from "@/lib/regions";
 import { HOME_DESCRIPTION, shareMetadata } from "@/lib/share";
 
 // 홈은 색인 허용 범위 (docs/40 §9). 공유 미리보기 (docs/40 §12)
@@ -46,8 +48,14 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           계약하기 전에, <span className="text-brand">그 자리를 거쳐 간 가게들</span>을 보세요
         </h1>
         <p className="text-muted mt-2 hidden lg:block">{HOME_DESCRIPTION}</p>
-        <div id="address-search" className="mt-3 scroll-mt-4 lg:max-w-page">
+        <div id="address-search" className="lg:max-w-page relative mt-3 scroll-mt-4">
           <HomeAddressSearch />
+          {/* 단축키 안내 글자 자리 — 조각이 붙는 환경에서만 채운다(겹쳐 놓아 화면이 밀리지 않는다, T-125) */}
+          <span
+            data-shortcut-hint
+            aria-hidden="true"
+            className="text-muted absolute top-0 right-0 hidden text-sm"
+          />
         </div>
       </div>
 
@@ -93,8 +101,16 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           <RegionTable data={regions} state={state} />
         )}
         <MapLegend />
+        {regions ? (
+          <div className="hidden lg:block">
+            <PinList state={state} data={regions} headingId="panel-pins" />
+          </div>
+        ) : null}
       </section>
 
+      {/* 올렸을 때 미리보기·지도 안 화살표 이동·Ctrl+K(⌘K) — (hover: hover) and (pointer: fine)에서만
+          불러오는 조각(T-125). 없어도 링크는 그대로 동작한다 */}
+      <MapEnhance previews={regions ? previewsOf(regions.regions) : []} />
       <HomeSheet model={model} />
       <DesktopPanel model={model} />
     </main>

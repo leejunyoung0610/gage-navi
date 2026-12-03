@@ -5,6 +5,7 @@ import { AreaDetail } from "@/components/home/AreaDetail";
 import { ExamplePlaceLink, HomeFeatures } from "@/components/home/HomeExtras";
 import { FloorScaleRates } from "@/components/home/FloorScaleRates";
 import { HomeKeyNumbers } from "@/components/home/HomeKeyNumbers";
+import { PinControl, PinList } from "@/components/home/PinCompare";
 import type { HomeCard } from "@/lib/home";
 import { homeHref, type HomeState, type HomeTab } from "@/lib/home-state";
 import { TEXT, type RegionItem, type RegionsData } from "@/lib/regions";
@@ -72,7 +73,7 @@ function Extras({ model, prefix }: { model: HomeModel; prefix: string }) {
 
 /**
  * 모바일 시트 (docs/40 §4.1, 1024px 미만). 접힘 = 고른 곳 + 핵심 숫자 4개, 펼침 = `<details>` —
- * JS 없이 열고 닫는다. 지도 아래에 붙어 화면 아래(하단 탭 위)에 머문다
+ * JS 없이 열고 닫는다. 지도 아래에 붙어 화면 아래(하단 탭 위)에 머문다. 비교(`pin`)가 있으면 접힘에도 목록을 둔다
  */
 export function HomeSheet({ model }: { model: HomeModel }) {
   return (
@@ -83,6 +84,13 @@ export function HomeSheet({ model }: { model: HomeModel }) {
       <h2 id="sheet-title" className="font-bold">
         {areaName(model)}
       </h2>
+      <PinControl state={model.state} name={areaName(model)} />
+      {model.regions ? (
+        // pin이 든 링크를 열면 접힘 상태에서도 비교 목록을 보여 준다(docs/40 §4.1 T-125)
+        <div className="mt-1">
+          <PinList state={model.state} data={model.regions} headingId="sheet-pins" />
+        </div>
+      ) : null}
       <div className="mt-1">
         <KeyNumbers model={model} />
       </div>
@@ -114,6 +122,7 @@ export function DesktopPanel({ model }: { model: HomeModel }) {
       <h2 id="panel-title" className="text-2xl font-bold">
         {areaName(model)}
       </h2>
+      <PinControl state={state} name={areaName(model)} />
       <nav aria-label="상세 탭" className="border-line mt-2 border-b">
         <ul className="flex gap-1">
           {(Object.keys(TAB_LABELS) as HomeTab[]).map((tab) => {
