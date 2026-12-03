@@ -101,10 +101,11 @@ export function HomeSheet({ model }: { model: HomeModel }) {
   );
 }
 
-const TAB_LABELS: Record<HomeTab, string> = { summary: "요약", area: "동네" };
+// "area" 탭 이름은 "폐업률"(2026-12-03 사용자 결정 — 법정동 목록으로 읽히지 않게). URL 값은 그대로
+const TAB_LABELS: Record<HomeTab, string> = { summary: "요약", area: "폐업률" };
 
 /**
- * 데스크톱 오른쪽 상세 (docs/40 §4.1, 1024px 이상). 탭 = 요약·동네(업종은 T-119 뒤). 탭은 링크(`?tab=`)
+ * 데스크톱 오른쪽 상세 (docs/40 §4.1, 1024px 이상). 탭 = 요약·폐업률(업종은 T-119 뒤). 탭은 링크(`?tab=`)
  */
 export function DesktopPanel({ model }: { model: HomeModel }) {
   const { state } = model;

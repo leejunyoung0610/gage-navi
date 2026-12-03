@@ -375,6 +375,15 @@ describe("홈 페이지 (docs/40 §4.1, T-121)", () => {
     }
   });
 
+  it("데스크톱 상세 탭은 요약·폐업률, 폐업률 탭의 URL 값은 tab=area", async () => {
+    home.fetchHomeCard.mockResolvedValue(CARD);
+    home.fetchRegions.mockResolvedValue(DATA);
+    await renderHome({ gu: "11200" });
+    const tabs = within(screen.getByRole("navigation", { name: "상세 탭" })).getAllByRole("link");
+    expect(tabs.map((a) => a.textContent)).toEqual(["요약", "폐업률"]);
+    expect(tabs.map((a) => a.getAttribute("href"))).toEqual(["/?gu=11200", "/?gu=11200&tab=area"]);
+  });
+
   it("구를 고르면 그 구의 값, 잘못된 구는 서울 전체", async () => {
     home.fetchHomeCard.mockResolvedValue(CARD);
     home.fetchRegions.mockResolvedValue(DATA);

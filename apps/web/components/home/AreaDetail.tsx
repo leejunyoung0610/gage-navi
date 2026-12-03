@@ -10,7 +10,7 @@ function excludedText(scales: readonly string[]): string | null {
 }
 
 /**
- * 동네: 고른 구(없으면 서울 전체)의 3년 내 폐업률 상세 (docs/40 §4.1). 값·구간·각주는 `RateText`,
+ * 폐업률 탭: 고른 구(없으면 서울 전체)의 3년 내 폐업률 상세 (docs/40 §4.1). 값·구간·각주는 `RateText`,
  * 서울과 견줄 값, 코호트 기간과 뺀 층 규모(ADR-004 근거), 참고 통계 문장(ADR-005)
  */
 export function AreaDetail({
