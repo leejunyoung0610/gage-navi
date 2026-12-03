@@ -225,7 +225,7 @@ docs/21 §8 (F-S1~S10), docs/22 §7 (C-S1~S12). 가상 규칙 픽스처는 `test
 - [ ] (2026-12-03, T-114) 운영 VM에서 월 갱신 런북(`docs/runbooks/monthly-refresh.md`) 1회 실행 — **되돌리기 포함**(갱신 → 되돌리기 → 다시 적용). 단계별 출력·시간과 숨김 유지·되돌린 뒤 확인 항목 결과를 런북 "실행 기록"에 적는다
 - [ ] (2026-12-03, T-115) **정정 요청 경보(T-082) 연결 전에는 공개하지 않는다** — `jobs.correction_maintenance`의 `oldest_open_age_days`가 3 이상이면 ERROR 로그 → Sentry 메일 경보가 실제로 오는 것을 1회 확인한다(docs/runbooks/corrections.md 6절)
 - [ ] (2026-12-04, T-082) **경보 4종과 백업 모니터 1회 확인** — `deploy/README.md` 14-6절 명령으로 규칙 A~D 메일과 백업 Crons 모니터(연속 실패 2번) 메일이 실제로 오는지 본다. Sentry 프로젝트 설정(IP 저장 막기·`$user.geo.**` 지우기·잡 실패 지문 규칙, 14-2절)과 VM의 sentry-cli 설치 버전을 기록한다
-- [ ] (2026-12-04, T-128) **웹 장애 감지에 운영 주소 넣고 실패 경보 1회 확인** — VM `.env`의 `WEB_CHECK_URLS`에 운영 웹의 홈과 층 페이지(최종 https 주소)를 넣고 cron 줄(`deploy/crontab`)을 올린다. 없는 경로를 하나 넣어 `deploy/check-web.sh`를 돌려 Sentry 메일(규칙 A)이 오는지 본 뒤 그 경로를 빼고 이슈를 지운다(`deploy/README.md` 14-6절)
+- [ ] (2026-12-04, T-128) **웹 장애 감지에 운영 주소 넣고 실패 경보 1회 확인** — VM `.env`의 `WEB_CHECK_URLS`에 운영 웹의 홈과 층 페이지, **공개 API의 `/api/v1/health`**(모두 최종 https 주소 — API도 Caddy·TLS를 거치는 공개 주소)를 넣고 cron 줄(`deploy/crontab`)을 올린다. 없는 경로를 하나 넣어 `deploy/check-web.sh`를 돌려 Sentry 메일(규칙 A)이 오는지 본 뒤 그 경로를 빼고 이슈를 지운다(`deploy/README.md` 14-6절)
 - [ ] (2026-12-03, T-105) 약관 `TERMS_PENDING`(`apps/web/lib/terms.ts`)에 `null` 없음 — 시행일을 Gate 1 공개일로 채우고, 서비스 전용 이메일이 들어 있다(docs/60 §8). 메일을 받는 업체(메일 서비스)를 `/privacy` "서비스 메일" 절에 적는다(T-115, 2026-12-03 사용자 결정)
 - [ ] docs/60 §2.3 항목 5("현재 위치로 찾기" — 위치정보법상 위치기반서비스사업 신고 대상 여부, T-104): 공개 전 1회 문의하고 답을 기록한다. 답이 "신고 필요"면 신고를 마치거나 기능을 끈 뒤 공개한다. 답이 없으면 그 사실을 기록하고 "현재 위치로 찾기"만 끈 채 공개한다(지도에서 고르기·주소 검색은 유지)
 
