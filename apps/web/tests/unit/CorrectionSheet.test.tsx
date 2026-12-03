@@ -90,6 +90,10 @@ describe("CorrectionSheet", () => {
     fireEvent.change(screen.getByLabelText("어느 기록인가요?"), { target: { value: "1032" } });
     const dialog = screen.getByRole("dialog", { name: "정보 정정 요청" });
     expect(dialog.textContent).toContain("연락처 같은 개인정보는 적지 말아 주세요.");
+    // 처리 기한·결과 통지 (docs/60 §3, 2026-12-03 사용자 결정, T-115)
+    expect(dialog.textContent).toContain(
+      "받은 날부터 7일 안에 처리하는 것을 목표로 해요. 결과는 따로 알려 드리지 못해요. 숨기기로 하면 그 기록이 화면에서 사라져요.",
+    );
     fireEvent.click(screen.getByLabelText("기록을 내려 주세요"));
     fireEvent.change(screen.getByLabelText("무엇이 잘못됐나요?"), {
       target: { value: "  가상 예시 메시지  " },

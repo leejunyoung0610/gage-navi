@@ -360,7 +360,7 @@ deploy/job.sh correction_maintenance
 
 확인할 출력
 - `backup gagenavi-YYYYMMDD-HHMM.dump N bytes`, `local kept 1`, `remote kept 1`
-- `{"job": "correction_maintenance", "messages_purged": 0, "revalidation_pending": 0, "revalidated": 0}` (처음에는 모두 0)
+- `{"job": "correction_maintenance", "messages_purged": 0, "revalidation_pending": 0, "revalidated": 0, "open_requests": 0, "oldest_open_age_days": null}` (처음에는 모두 0, 열린 요청이 없으면 일수는 `null`). 열린 요청 확인 주기와 처리 절차는 `docs/runbooks/corrections.md`
 
 다음 날 `~/gage-navi-backup.log`와 `~/gage-navi-jobs.log`에 cron이 돈 줄이 하나씩 있는지 본다.
 

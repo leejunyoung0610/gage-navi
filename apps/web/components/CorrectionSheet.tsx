@@ -31,8 +31,9 @@ const TEXT = {
   recordLabel: "어느 기록인가요?",
   wholeFloor: "특정 기록이 아니에요(이 층 전체)",
   wholePlace: "특정 기록이 아니에요(이 필지 전체)",
+  // 처리 기한·결과 통지: docs/60 §3 (2026-12-03 사용자 결정, T-115). 약관 제5조와 같은 뜻
   privacy:
-    "연락처 같은 개인정보는 적지 말아 주세요. 답장은 드리지 않고, 확인한 뒤 화면에 반영해요.",
+    "연락처 같은 개인정보는 적지 말아 주세요. 받은 날부터 7일 안에 처리하는 것을 목표로 해요. 결과는 따로 알려 드리지 못해요. 숨기기로 하면 그 기록이 화면에서 사라져요.",
   messageLabel: "무엇이 잘못됐나요?",
   messageRequired: "내용을 적어 주세요.",
   messageTooLong: `${MESSAGE_MAX_LENGTH.toLocaleString("ko-KR")}자까지 적을 수 있어요.`,

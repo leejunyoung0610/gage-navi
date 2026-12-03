@@ -84,6 +84,14 @@ ORDER BY c.id
 """
 
 
+# 열린 요청 수와 가장 오래 기다린 요청의 경과 일수(24시간 단위 내림). 열린 요청이 없으면 일수 NULL
+_OPEN_BACKLOG = """
+SELECT count(*),
+       floor(extract(epoch FROM CAST(:now AS timestamptz) - min(created_at)) / 86400)::int
+FROM correction_request WHERE status = 'open'
+"""
+
+
 def place_paths(pnu: str, floor: str | None) -> list[str]:
     """웹 재생성 대상 경로: 필지 페이지와 (층이 있으면) 층 페이지 (docs/30 §3)."""
     paths = [f"/place/{pnu}"]
@@ -125,6 +133,12 @@ async def create(
 async def purge_messages(conn: AsyncConnection, now: datetime) -> int:
     """처리 후 1년이 지난 요청의 `message`를 빈 문자열로. 지운 건수."""
     return int((await conn.execute(text(_PURGE), {"now": now})).rowcount)
+
+
+async def open_backlog(conn: AsyncConnection, now: datetime) -> tuple[int, int | None]:
+    """열린 요청 수와 가장 오래된 열린 요청의 경과 일수(없으면 `None`). 본문은 읽지 않는다."""
+    count, age = (await conn.execute(text(_OPEN_BACKLOG), {"now": now})).one()
+    return int(count), None if age is None else int(age)
 
 
 async def list_requests(

@@ -404,4 +404,5 @@
   - `none` → `status='rejected'`. 숨기지 않고 재생성도 하지 않는다
   - `status`가 `open`이 아니면 409 `CONFLICT`
   - **웹 재생성은 커밋 뒤에** 호출한다: `WEB_REVALIDATE_URL`에 `POST`, 헤더 `x-revalidate-secret: REVALIDATE_SECRET`, 본문 `{"paths": ["/place/{pnu}", "/place/{pnu}/{floor}"]}`(숨긴 기록에 층이 없으면 첫 경로만). 실패(연결 오류·2xx 아님)하면 최대 3번까지 시도하고, 그래도 실패하면 `revalidated: false`로 응답하고 경고 로그(요청 id·실패 종류)를 남긴다. `revalidated_at`이 비어 있는 숨김 처리 요청은 `jobs.correction_maintenance`가 다시 호출한다. 재생성이 실패해도 숨김 처리는 취소하지 않는다(웹 페이지는 ISR 1일 안에 갱신된다)
+- (T-115) `jobs.correction_maintenance` 출력에 `open_requests`(열린 요청 수)와 `oldest_open_age_days`(가장 오래된 열린 요청의 접수 뒤 경과 시간을 24시간 단위로 내림, 열린 요청이 없으면 `null`)를 더한다. 본문·필지·요청 id는 쓰지 않는다. 처리 절차는 `docs/runbooks/corrections.md`
 

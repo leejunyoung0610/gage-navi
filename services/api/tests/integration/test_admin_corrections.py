@@ -576,3 +576,55 @@ def test_error_id_shown_to_user_finds_server_log(
     assert {"app.location.corrections.router", "app.access"} <= names
     assert any("RuntimeError" in r.getMessage() for r in found)
     assert all(CONTACT not in r.getMessage() for r in caplog.records)
+
+
+def test_maintenance_reports_open_requests_and_oldest_age(client: TestClient, seeded: str) -> None:
+    """새 요청을 알아차리는 신호 (T-115): 열린 요청 수와 가장 오래된 열린 요청의 경과 일수.
+
+    경과 일수는 접수 뒤 지난 시간을 24시간 단위로 내림한 값이다. 처리한 요청은 세지 않는다.
+    """
+    empty = with_engine(seeded, lambda engine: maintain(engine, T0))
+    assert (empty.open_requests, empty.oldest_open_age_days) == (0, None)
+
+    def insert(status: str, created: datetime) -> str:
+        resolved = "NULL" if status == "open" else f"'{created.isoformat()}'"
+        return (
+            "INSERT INTO correction_request (pnu, kind, message, status, created_at, resolved_at) "
+            f"VALUES ('{P1}', 'other', '{CONTACT}', '{status}', "
+            f"'{created.isoformat()}', {resolved})"
+        )
+
+    execute(
+        seeded,
+        insert("open", T0 - timedelta(days=3, hours=1)),  # 3일 1시간 → 3
+        insert("open", T0 - timedelta(hours=71)),  # 2일 23시간 → 2
+        insert("rejected", T0 - timedelta(days=30)),  # 처리한 요청은 세지 않는다
+    )
+    result = with_engine(seeded, lambda engine: maintain(engine, T0))
+    assert (result.open_requests, result.oldest_open_age_days) == (2, 3)
+
+
+def test_maintenance_output_has_counts_only(
+    seeded: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """출력은 건수·일수만 — 본문·필지·요청 id를 쓰지 않는다 (docs/60 §3, T-115)."""
+    from jobs import correction_maintenance
+
+    engine = create_async_engine(seeded, poolclass=NullPool)
+    monkeypatch.setattr(correction_maintenance, "get_engine", lambda: engine)
+    execute(
+        seeded,
+        "INSERT INTO correction_request (pnu, kind, message, created_at) "
+        f"VALUES ('{P1}', 'other', '{CONTACT}', now() - interval '26 hours')",
+    )
+    assert correction_maintenance.main([]) == 0
+    out = capsys.readouterr().out
+    assert json.loads(out) == {
+        "job": "correction_maintenance",
+        "messages_purged": 0,
+        "revalidation_pending": 0,
+        "revalidated": 0,
+        "open_requests": 1,
+        "oldest_open_age_days": 1,
+    }
+    assert CONTACT not in out and P1 not in out
