@@ -31,7 +31,7 @@ test("검색 → 필지 → 층 → 근거·방법론 → 정정 요청 제출 (
 
   // 2. 필지 페이지
   await expect(page).toHaveURL(new RegExp(`/place/${PNU}$`));
-  await expect(page.getByRole("heading", { name: "층 고르기" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "층별 가게 이력" })).toBeVisible();
   await expectNoHorizontalScroll(page);
 
   // 3. 층 페이지

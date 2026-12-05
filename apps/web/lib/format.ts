@@ -117,6 +117,11 @@ export function formatDate(value: string): string {
   return `${year}년 ${month}월 ${day}일`;
 }
 
+/** 연도 `"2019-08-30"` → `2019년` */
+export function formatYear(value: string): string {
+  return `${parseDate(value).year}년`;
+}
+
 /** 타임라인 연월 `"2011-03-02"` → `2011.03` */
 export function formatYearMonth(value: string): string {
   const { year, month } = parseDate(value);
@@ -159,6 +164,26 @@ export function formatFloor(floor: string): string {
   if (basement) return `지하 ${basement[1]}층`;
   if (/^[1-9]\d?$/.test(floor)) return `${floor}층`;
   throw new RangeError(`층 값이 아니에요: ${floor}`);
+}
+
+/**
+ * 이어진 층 범위(같은 쪽 — 지상끼리·지하끼리) `("4", "2")` → `2~4층`, `("B2", "B3")` → `지하 2~3층`.
+ * 두 값이 같으면 `formatFloor`와 같다. 건물 단면의 기록 없는 층 묶음에 쓴다(docs/40 §13.2)
+ */
+export function formatFloorRange(a: string, b: string): string {
+  if (a === b) return formatFloor(a);
+  const level = (floor: string) => {
+    const basement = /^B([1-9])$/.exec(floor);
+    if (basement) return { basement: true, n: Number(basement[1]) };
+    if (/^[1-9]\d?$/.test(floor)) return { basement: false, n: Number(floor) };
+    throw new RangeError(`층 범위로 쓸 수 없는 값이에요: ${floor}`);
+  };
+  const x = level(a);
+  const y = level(b);
+  if (x.basement !== y.basement)
+    throw new RangeError(`지상과 지하를 한 범위로 묶지 않아요: ${a}~${b}`);
+  const [lo, hi] = x.n < y.n ? [x.n, y.n] : [y.n, x.n];
+  return x.basement ? `지하 ${lo}~${hi}층` : `${lo}~${hi}층`;
 }
 
 /** 두 날짜(`YYYY-MM-DD`) 사이의 달력 개월 수. 끝 날짜의 일이 시작 일보다 작으면 1개월 덜 센다 */
