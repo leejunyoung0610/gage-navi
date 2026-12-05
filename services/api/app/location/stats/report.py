@@ -239,7 +239,7 @@ def _reference_lines(card: ModelCardPayload) -> list[str]:
         lines += ["", "## 참고: 인허가 종류별 (판정에 넣지 않는다)", ""]
         lines += [line.format(name="인허가 종류") for line in _SUBSET_HEADER]
         lines += [
-            _subset_row(registry().label(kind), getattr(card.sensitivity.license_type, kind))
+            _subset_row(registry().get(kind).name, getattr(card.sensitivity.license_type, kind))
             for kind in LICENSE_TYPES
         ]
     if card.floor_record_count is not None:

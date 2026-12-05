@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import { buildChronicle, laneSize } from "@/lib/chronicle";
 import type { TimelineRecord } from "@/lib/timeline";
 
+import { registryKind } from "./license-kinds";
+
 const AS_OF = "2026-11-01"; // 가상 예시 기준일
 
 let nextId = 1;
@@ -17,6 +19,7 @@ const rec = (
   record_id: nextId++,
   name: "가상가게",
   license_type: "general_restaurant",
+  license_kind: registryKind("general_restaurant"),
   biz_category: null,
   opened_on,
   closed_on,

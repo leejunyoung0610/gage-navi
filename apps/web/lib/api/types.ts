@@ -910,6 +910,7 @@ export interface components {
             name: string;
             /** License Type */
             license_type: string;
+            license_kind: components["schemas"]["LicenseKindOut"] | null;
             /** Biz Category */
             biz_category: string | null;
             /** Opened On */
@@ -1006,6 +1007,29 @@ export interface components {
             ho: string;
             /** Record Ids */
             record_ids: number[];
+        };
+        /**
+         * KindGroupOut
+         * @description 업종 그룹 — 화면에서 업종을 묶어 보여 줄 단위 (docs/40 §13.3).
+         */
+        KindGroupOut: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * LicenseKindOut
+         * @description 기록의 업종. `name` = 원천 개방서비스 이름, `label` = 화면 이름(없으면 `name`).
+         */
+        LicenseKindOut: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            /** Label */
+            label: string;
+            group: components["schemas"]["KindGroupOut"];
         };
         /**
          * LicenseTypeOut
@@ -1108,6 +1132,8 @@ export interface components {
             /** Method Version */
             method_version: string | null;
             model_card: components["schemas"]["ModelCardPayload"] | null;
+            /** Base Rate Kinds */
+            base_rate_kinds: components["schemas"]["LicenseKindOut"][];
             search_match: components["schemas"]["SearchMatchPayload"] | null;
             coverage: components["schemas"]["Coverage"] | null;
         };
@@ -1208,6 +1234,7 @@ export interface components {
             name: string;
             /** License Type */
             license_type: string;
+            license_kind: components["schemas"]["LicenseKindOut"] | null;
             /** Biz Category */
             biz_category: string | null;
             /** Opened On */
