@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.address.search_match import MATCH, NO_RESULT, SEED, Outcome, summarize
+from app.location.kinds import FOOD3, registry
 from app.location.stats import router as stats_router
 from app.location.stats.card import compute
 from app.location.stats.router import Coverage, RecordBreakdown
@@ -70,12 +71,34 @@ def test_returns_card_and_search_match(
 def test_nulls_when_nothing_computed(monkeypatch: pytest.MonkeyPatch) -> None:
     response = _client(monkeypatch, None, None).get(URL)
     assert response.status_code == 200
-    assert response.json()["data"] == {
+    data = response.json()["data"]
+    # 업종 이름은 DB가 아니라 등록표에서 만들므로 카드가 없어도 준다 (T-132)
+    kinds = data.pop("base_rate_kinds")
+    assert [kind["code"] for kind in kinds] == list(registry().members(FOOD3))
+    assert data == {
         "method_version": None,
         "model_card": None,
         "search_match": None,
         "coverage": None,
     }
+
+
+def test_base_rate_kinds_name_the_card_license_type_rows(
+    monkeypatch: pytest.MonkeyPatch, card_payload: dict[str, Any]
+) -> None:
+    """방법론 "인허가 종류별" 표의 행 순서·이름 (docs/30 `base_rate_kinds`, T-132).
+
+    카드의 종류별 결과 키와 같은 종류·같은 순서이고, 표의 행 이름(`name`)은 T-132 전 웹 문구
+    그대로다.
+    """
+    data = _client(monkeypatch, ("2026.10.1", card_payload), None).get(URL).json()["data"]
+    kinds = data["base_rate_kinds"]
+    assert [kind["code"] for kind in kinds] == list(
+        data["model_card"]["sensitivity"]["license_type"]
+    )
+    assert [kind["name"] for kind in kinds] == ["일반음식점", "휴게음식점", "제과점영업"]
+    group = {"code": "food", "name": registry().group("food").name}
+    assert kinds[2] == {"code": "bakery", "name": "제과점영업", "label": "제과점", "group": group}
 
 
 def test_invalid_stored_payload_is_503(

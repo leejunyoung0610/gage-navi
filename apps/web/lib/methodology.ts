@@ -16,6 +16,7 @@ export type BucketOut = Schemas["BucketOut"];
 export type SigunguOut = Schemas["SigunguOut"];
 export type GroupRateOut = Schemas["GroupRateOut"];
 export type Coverage = Schemas["Coverage"];
+export type LicenseKind = Schemas["LicenseKindOut"];
 
 /** 표시 조건: 표본이 이보다 작은 그룹은 화면에 내지 않는다 (docs/10 §7.2 정의값) */
 export const MIN_DISPLAY_N = 200;

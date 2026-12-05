@@ -119,7 +119,10 @@
              {"floor": "1",  "record_count": 7, "open_now_count": 1}],
   "records_without_floor": 4,
   "history_without_floor": [{
-    "record_id": 880, "name": "○○식당", "license_type": "general_restaurant", "biz_category": "한식",
+    "record_id": 880, "name": "○○식당", "license_type": "general_restaurant",
+    "license_kind": {"code": "general_restaurant", "name": "일반음식점", "label": "일반음식점",
+                     "group": {"code": "food", "name": "음식점·제과점"}},
+    "biz_category": "한식",
     "opened_on": "1998-05-11", "closed_on": "2003-02-28", "status": "closed", "tenure_days": 1754,
     "ho_list": [], "bulk_closure": false, "bulk_closure_detail": null
   }]
@@ -140,6 +143,13 @@
     | 가장 큰 층 이력 (`/places/{pnu}/floors/{floor}`) | `history` 2,370건 | 670,545바이트 (약 655KB) | 55,295바이트 (약 54KB) |
     | 가장 큰 층 미상 목록 (`/places/{pnu}`) | `history_without_floor` 617건 | 166,492바이트 (약 163KB) | 16,303바이트 (약 16KB) |
 
+  - (T-132, 2026-12-06) 위 크기는 `license_kind`를 더하기 전 값이다. 기록마다 압축 전 약 130바이트가 는다(가상 기록으로 잼: 2,370건이면 압축 전 +308,100바이트, gzip +1,861바이트 — 가상 기록은 서로 비슷해 gzip 증가분이 실데이터보다 작게 나올 수 있다). 층 페이지는 기록 전체를 클라이언트 컴포넌트(`FloorTimeline`)에 넘기므로 HTML도 커진다 — 가상 API(`tests/e2e/mock-api.mjs`) 2,370건 층 페이지 HTML이 압축 전 901,569 → 1,313,949바이트, gzip 71,132 → 73,734바이트(로컬 프로덕션 빌드, fetch 캐시 비우고 잼). 실데이터로는 다시 재지 않았다
+
+- **`license_kind`** (T-132, ADR-033 — 업종 이름·그룹은 서버 값으로 화면에 보낸다): 기록의 업종(인허가 종류). 층 이력 `history`의 항목에도 같은 필드가 있다
+  - `code` = 종류 코드(`license_type`과 같은 값), `name` = 원천 개방서비스 이름(`일반음식점`, `제과점영업`), `label` = 화면 이름 — 등록표 키 `label`, 없으면 `name`과 같다(지금 `label`을 따로 둔 종류는 `bakery` "제과점"뿐 — T-132 전 타임라인 문구 그대로), `group` = 업종 그룹 `{code, name}`(docs/40 §13.3)
+  - 값은 API 프로세스가 읽은 **저장소 등록표**(`app/location/license_kinds.toml`, `kinds.registry()`)에서 만든다. DB 사본 `license_kind`는 참조 무결성용이라 `label`이 없다(docs/04 §2)
+  - 기록의 종류가 등록표에 없으면(DB를 새 등록표로 동기화했는데 API 프로세스는 아직 옛 등록표인 배포 사이 등) **`license_kind: null`**이다. 이름을 지어내지 않고(ADR-003) 오류로 만들지도 않는다 — 그 요청에서 찾지 못한 코드만 경고 로그(`places: license kind not in registry (…)`)에 남긴다. 화면은 업종 이름을 비우고 코드를 보여 주지 않는다(docs/40 §4.4-5)
+  - `license_type`은 호환을 위해 그대로 둔다. 화면은 `license_type` 코드로 이름을 정하지 않는다(웹에 업종 상수를 두지 않는다 — `apps/web/tests/unit/license-kinds.test.ts`)
 - `floors`가 비어 있고 `records_without_floor > 0`인 필지도 정상 응답이다(층 정보가 하나도 없는 필지)
 
 ### `GET /api/v1/places/{pnu}/floors/{floor}`
@@ -149,7 +159,10 @@
   "summary": {"record_count": 7, "records_since_2005": 5, "open_now_count": 1,
               "median_closed_tenure_days": 812, "has_concurrent": false, "max_concurrent": 1},
   "history": [{
-    "record_id": 1032, "name": "○○분식", "license_type": "general_restaurant", "biz_category": "분식",
+    "record_id": 1032, "name": "○○분식", "license_type": "general_restaurant",
+    "license_kind": {"code": "general_restaurant", "name": "일반음식점", "label": "일반음식점",
+                     "group": {"code": "food", "name": "음식점·제과점"}},
+    "biz_category": "분식",
     "opened_on": "2011-03-02", "closed_on": "2013-08-30", "status": "closed", "tenure_days": 912,
     "ho_list": ["101"], "bulk_closure": true, "stale_suspect": false,
     "bulk_closure_detail": {"jurisdiction_label": "광진구", "closure_count": 412}
@@ -170,6 +183,7 @@
 - 오류: PNU 형식 422(`details.fields.pnu`), 층 형식(`B1`~`B9`, `1`~`99`, `RF`)이 아니면 422(`details.fields.floor`), 필지 또는 그 층의 `floor_summary`가 없으면 404 `NO_HISTORY`, DB 실패 503. `meta.data_as_of`는 필지 응답과 같다
 - `summary`: `floor_summary`(docs/10 §7.1)
 - `history`: 층 이력(docs/10 §7.1). 응답 크기 제한 없음(위 필지 응답과 같은 원칙). 한 층키의 기록은 최대 2,370건이다(2026-10 데이터)
+- `license_kind`(T-132): 필지 응답의 `license_kind`와 같다(등록표 값, 등록표에 없는 종류면 `null`)
 - `bulk_closure_detail`(T-022, 2026-10-14): `bulk_closure = true`인 기록에 `closure_surge_day`의 그날(관할 = 기록의 `jurisdiction_code`, 날짜 = `closed_on`) `jurisdiction_label`·`closure_count`. 화면 배지 설명 "이날 {관할 이름}에서 … 처리됐어요({n}건)"(docs/40 §4.4)에 쓴다. `bulk_closure = false`이면 `null`. 관할 이름을 정할 수 없었으면(`jurisdiction_label`이 NULL) `jurisdiction_label: null`이고 건수는 그대로 준다. 필지 응답의 `history_without_floor`에도 같은 필드가 있다
 - `ho_groups`: 이 층 이력에서 `ho_list`의 같은 원소를 가진 기록이 2건 이상인 호마다 1개, `record_ids`는 이력 순서. `ho` 문자열 오름차순
 - `base_rate`: 기준율 모형 카드가 아직 계산되지 않았으면(`method_version='w0'`이 아닌 `model_card`가 없으면) `null`. 쓰는 카드는 그런 카드 중 가장 최근 것(`id` 최대)이고, `base_rate` 행은 그 카드와 같은 `snapshot_label`·`method_version`이다
@@ -206,6 +220,11 @@
 {"data": {
   "method_version": "2026.10.1",
   "model_card": {"data": {"snapshot_label": "2026-10", "as_of": "2026-10-07"}, "base_rates": [], "logit": {}, "out_of_time": {}},
+  "base_rate_kinds": [
+    {"code": "general_restaurant", "name": "일반음식점", "label": "일반음식점", "group": {"code": "food", "name": "음식점·제과점"}},
+    {"code": "rest_restaurant", "name": "휴게음식점", "label": "휴게음식점", "group": {"code": "food", "name": "음식점·제과점"}},
+    {"code": "bakery", "name": "제과점영업", "label": "제과점", "group": {"code": "food", "name": "음식점·제과점"}}
+  ],
   "coverage": {"record_count": 702057, "parcel_count": 157898, "data_as_of": "2026-10-07",
                "record_breakdown": {"total": 704116, "without_pnu": 748, "no_fixed_place": 1354,
                                     "without_pnu_and_no_fixed_place": 43, "suppressed": 0}},
@@ -222,6 +241,10 @@
 ```
 - `model_card`: 최신 `model_card.payload`(docs/10 §7.3 형식 그대로). 고르는 카드는 `places/{pnu}/floors/{floor}`의 `base_rate`와 같다(`method_version='w0'`이 아닌 카드 중 `id` 최대). 없으면 `model_card`·`method_version`이 `null`
   - `by_attribute`(T-109): 속성별 3년 내 폐업률(docs/10 §7.3). T-109 전 카드에는 없다(`null`). `by_attribute.area_unknown` = 면적 미상 그룹 설명용 `{n, area_null, area_zero_or_less, closed_within_30_days, closed_within_30_days_share}`(2026-12-02, 결과를 본 뒤 더함). `share`는 소수 4자리 문자열
+- `base_rate_kinds` (T-132): 기준율 그룹(`food3`)에 속한 업종, 등록표 순서. 항목 모양은 장소 응답의 `license_kind`와 같다(등록표 값)
+  - `model_card.sensitivity.license_type`(인허가 종류별 결과)의 키와 같은 종류·같은 순서다. 그 결과는 사전 등록한 응답 모양이라 키를 등록표에서 만들지 않고 고정해 두고, 테스트가 등록표와 같은지 본다(`test_card_license_types_match_the_response_model`)
+  - 방법론의 "참고: 인허가 종류별" 표는 이 순서로 행을 그리고, 행 이름은 `name`(원천 이름 — T-132 전 표 문구 그대로)이다(docs/40 §4.9). 결과가 없는 종류는 행을 그리지 않는다
+  - 모형 카드(DB)가 아니라 등록표에서 만들므로 `model_card`가 `null`이어도 준다. 모형 카드 payload(`model_card.payload`)에는 넣지 않는다 — 저장된 카드를 다시 계산하지 않고 이름만 바꿀 수 있게
 - `search_match`: 최신 `search_match_result.payload`(`id` 최대, docs/04). 없으면 `null`. 정의는 docs/50 §7
   - `judged` = 판정용 일치(대표 지번이 같거나 관련지번에 있다), `reference` = 참고용 일치(대표 지번만). `rate`·`ci`(Wilson 95%)는 소수 4자리 문자열
   - `related_only` = 관련지번으로만 일치한 건(`judged.matched − reference.matched`)

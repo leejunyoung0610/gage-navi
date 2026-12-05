@@ -10,6 +10,8 @@ import { FloorTimeline, type TimelineRecord } from "@/components/FloorTimeline";
 import { INITIAL_COUNT } from "@/lib/timeline";
 import { HO_GROUP_COLORS, hoMarks } from "@/lib/place";
 
+import { registryKind } from "./license-kinds";
+
 afterEach(cleanup);
 
 const AS_OF = "2026-11-01"; // 가상 예시 기준일
@@ -19,6 +21,7 @@ const record = (overrides: Partial<TimelineRecord> = {}): TimelineRecord => ({
   record_id: nextId++,
   name: "가상분식",
   license_type: "general_restaurant",
+  license_kind: registryKind("general_restaurant"), // 서버 값 — 등록표에서 만든다 (T-132)
   biz_category: "분식",
   opened_on: "2011-03-02",
   closed_on: "2013-08-30",
@@ -134,6 +137,72 @@ describe("FloorTimeline", () => {
     expect(noOpen!.textContent).not.toMatch(/개월/);
     expect(noEnd!.textContent).toContain("2011.03 – 날짜 미상");
     expect(noEnd!.textContent).toContain("일반음식점"); // 업태가 없으면 업종
+  });
+
+  it("업태가 없으면 서버가 준 업종 화면 이름 — 지금 문구 그대로 (T-132)", () => {
+    // 이름은 등록표 값(응답 license_kind.label)이다. 제과점영업은 화면에서 "제과점"(T-132 전 문구)
+    render(
+      <FloorTimeline
+        history={[
+          record({ name: "가상일반", biz_category: null }),
+          record({
+            name: "가상휴게",
+            biz_category: null,
+            license_type: "rest_restaurant",
+            license_kind: registryKind("rest_restaurant"),
+          }),
+          record({
+            name: "가상빵집",
+            biz_category: null,
+            license_type: "bakery",
+            license_kind: registryKind("bakery"),
+          }),
+          record({ name: "가상업태", biz_category: "제과점영업 업태 가상" }),
+        ]}
+        dataAsOf={AS_OF}
+        label="층 이력"
+      />,
+    );
+    const [general, rest, bakery, withCategory] = items() as HTMLElement[];
+    expect(within(general!).getByText("일반음식점")).toBeTruthy();
+    expect(within(rest!).getByText("휴게음식점")).toBeTruthy();
+    expect(within(bakery!).getByText("제과점")).toBeTruthy(); // "제과점영업"이 아니다
+    expect(bakery!.textContent).not.toContain("제과점영업");
+    // 업태가 있으면 업태만 (업종 이름은 쓰지 않는다)
+    expect(within(withCategory!).getByText("제과점영업 업태 가상")).toBeTruthy();
+    expect(withCategory!.textContent).not.toContain("일반음식점");
+  });
+
+  it("업종이 등록표에 없어 license_kind가 null이면 업종 줄을 비우고 코드를 보여 주지 않아요", () => {
+    // 배포 사이에 API 등록표가 DB보다 옛것일 때 (docs/30 §2). `virtual_unlisted`는 가상 예시 종류
+    render(
+      <FloorTimeline
+        history={[
+          record({
+            name: "가상미상",
+            biz_category: null,
+            license_type: "virtual_unlisted",
+            license_kind: null,
+          }),
+        ]}
+        dataAsOf={AS_OF}
+        label="층 이력"
+      />,
+    );
+    const [item] = items() as HTMLElement[];
+    expect(item!.textContent).toContain("가상미상");
+    expect(item!.textContent).toContain("2011.03 – 2013.08 · 2년 5개월");
+    expect(item!.textContent).not.toContain("virtual_unlisted");
+    expect(item!.textContent).not.toMatch(/음식점|제과점/);
+  });
+
+  it("license_kind가 없는 예전 응답(캐시)이어도 목록이 그려지고 업종 줄만 비어요", () => {
+    const old = record({ name: "가상예전", biz_category: null }) as Partial<TimelineRecord>;
+    delete old.license_kind;
+    render(<FloorTimeline history={[old as TimelineRecord]} dataAsOf={AS_OF} label="층 이력" />);
+    const [item] = items() as HTMLElement[];
+    expect(item!.textContent).toContain("가상예전");
+    expect(item!.textContent).not.toMatch(/음식점|제과점|general_restaurant/);
   });
 
   it("배지와 설명 — 폐업 처리 몰린 날·같은 호수에 새 신고 (ADR-020, ADR-023)", () => {

@@ -1,7 +1,8 @@
 """GET /api/v1/stats/model-card — 방법론·홈 데이터 (docs/30 §2, docs/40 §4.1·§4.9, T-034·T-107).
 
 모형 카드(`model_card`)와 검색 일치율(`search_match_result`), 데이터 규모(`coverage`)를
-함께 준다. 쓰기는 없다.
+함께 준다. 기준율 그룹의 업종 이름(`base_rate_kinds`)은 저장소 등록표에서 만든다(T-132).
+쓰기는 없다.
 """
 
 import asyncio
@@ -18,8 +19,10 @@ from app.core.db import get_engine
 from app.core.errors import ApiError, ErrorCode, ErrorResponse
 from app.core.request_id import current_request_id
 from app.core.snapshot import current_card_sql
+from app.location.kind_out import LicenseKindOut, kind_out
+from app.location.kinds import registry
 from app.location.places.queries import PlaceReader
-from app.location.stats.card import ModelCardPayload
+from app.location.stats.card import LICENSE_TYPES, ModelCardPayload
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +79,8 @@ class Coverage(BaseModel):
 class ModelCardData(BaseModel):
     method_version: str | None  # 모형 카드가 없으면 null
     model_card: ModelCardPayload | None
+    # 기준율 그룹(food3)의 업종, 등록표 순서 = `model_card.sensitivity.license_type`의 키 (T-132)
+    base_rate_kinds: list[LicenseKindOut]
     search_match: SearchMatchPayload | None
     coverage: Coverage | None  # 검증된 스냅샷이 없으면 null
 
@@ -87,6 +92,15 @@ class StatsMeta(BaseModel):
 class ModelCardResponse(BaseModel):
     data: ModelCardData
     meta: StatsMeta
+
+
+def base_rate_kinds() -> list[LicenseKindOut]:
+    """방법론 "인허가 종류별" 표의 행 순서·이름 (docs/30 `base_rate_kinds`, docs/40 §4.9).
+
+    `LICENSE_TYPES`는 등록표 food3 구성원이고 `LicenseTypeOut`의 필드와 같다(테스트로 검사).
+    """
+    current = registry()
+    return [kind_out(current.get(code), current) for code in LICENSE_TYPES]
 
 
 async def _read() -> tuple[tuple[str, Any] | None, Any | None, Coverage | None]:
@@ -121,6 +135,7 @@ async def get_model_card(response: Response) -> ModelCardResponse:
         data = ModelCardData(
             method_version=None if card is None else card[0],
             model_card=None if card is None else ModelCardPayload.model_validate(card[1]),
+            base_rate_kinds=base_rate_kinds(),
             search_match=None if match is None else SearchMatchPayload.model_validate(match),
             coverage=coverage,
         )

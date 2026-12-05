@@ -27,7 +27,7 @@ _DATASET = re.compile(r"[0-9]+")
 _TOP_KEYS = frozenset({"group", "kind"})
 _GROUP_KEYS = frozenset({"code", "name"})
 _KIND_REQUIRED = frozenset({"code", "name", "dataset", "group", "active"})
-_KIND_OPTIONAL = frozenset({"base_rate_group", "no_fixed_place_categories"})
+_KIND_OPTIONAL = frozenset({"label", "base_rate_group", "no_fixed_place_categories"})
 
 
 class RegistryError(ValueError):
@@ -48,6 +48,7 @@ class KindGroup:
 class LicenseKind:
     code: str
     name: str  # 원천 개방서비스 이름
+    label: str  # 화면 이름 (등록표 `label`, 없으면 `name`과 같다 — T-132)
     dataset: str  # 공공데이터포털 데이터셋 번호
     group: str
     base_rate_group: str | None
@@ -75,8 +76,18 @@ class Registry:
         raise RegistryError(f"등록표에 없는 인허가 종류예요: {code}")
 
     def label(self, code: str) -> str:
-        """화면·리포트에 쓰는 종류 이름 (원천 개방서비스 이름)."""
-        return self.get(code).name
+        """화면에 쓰는 종류 이름 (등록표 `label`, 없으면 원천 이름 `name` — T-132).
+
+        리포트처럼 원천 이름을 써야 하는 곳은 `get(code).name`을 쓴다.
+        """
+        return self.get(code).label
+
+    def group(self, code: str) -> KindGroup:
+        """업종 그룹 코드 → 그룹 (화면 묶음, docs/40 §13.3)."""
+        for group in self.groups:
+            if group.code == code:
+                return group
+        raise RegistryError(f"등록표에 없는 업종 그룹이에요: {code}")
 
     def members(self, base_rate_group: str) -> tuple[str, ...]:
         """기준율 그룹에 속한 종류 코드 (등록표 순서)."""
@@ -149,9 +160,14 @@ def _parse_kind(entry: object, index: int, groups: frozenset[str]) -> LicenseKin
     ):
         raise RegistryError(f"{where}.no_fixed_place_categories: 글자 목록이어야 해요")
 
+    name = _require_str(entry["name"], f"{where}.name")
+    # 화면 이름은 원천 이름과 다를 때만 적는다(지금은 제과점영업 → "제과점", T-132 전 화면 문구)
+    label = _require_str(entry["label"], f"{where}.label") if "label" in entry else name
+
     return LicenseKind(
         code=code,
-        name=_require_str(entry["name"], f"{where}.name"),
+        name=name,
+        label=label,
         dataset=dataset,
         group=group,
         base_rate_group=base_rate_group,

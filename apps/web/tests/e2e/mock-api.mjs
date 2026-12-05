@@ -13,10 +13,19 @@ const META = { request_id: "01JE2EMOCK0000000000000000", data_as_of: "2026-11-01
 const LONG_LABEL = "가상특별시 가상구 아주긴이름의가상동 1234-5678";
 const LONG_NAME = "VirtualExampleRestaurantWithAVeryLongNameWithoutSpaces가상가게";
 
+// 업종 (docs/30 §2 `license_kind`, T-132). 값은 등록표(services/api/app/location/license_kinds.toml)와 같게
+const FOOD_GROUP = { code: "food", name: "음식점·제과점" };
+const KINDS = [
+  { code: "general_restaurant", name: "일반음식점", label: "일반음식점", group: FOOD_GROUP },
+  { code: "rest_restaurant", name: "휴게음식점", label: "휴게음식점", group: FOOD_GROUP },
+  { code: "bakery", name: "제과점영업", label: "제과점", group: FOOD_GROUP },
+];
+
 const record = (i, extra = {}) => ({
   record_id: i,
   name: i % 5 === 0 ? LONG_NAME : `가상가게 ${i}`,
-  license_type: "general_restaurant",
+  license_type: KINDS[0].code,
+  license_kind: KINDS[0],
   biz_category: i % 3 === 0 ? null : "분식",
   opened_on: `${2000 + (i % 25)}-03-02`,
   closed_on: i % 4 === 0 ? null : `${2001 + (i % 25)}-08-30`,
@@ -529,6 +538,7 @@ createServer((req, res) => {
       data: {
         method_version: "2026.10.1",
         model_card: modelCard,
+        base_rate_kinds: KINDS,
         search_match: searchMatch,
         // 가상 예시 (홈 데이터 규모, T-107)
         coverage: {

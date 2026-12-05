@@ -19,6 +19,9 @@ CREATE EXTENSION IF NOT EXISTS postgis;
 -- 정본은 저장소 `services/api/app/location/license_kinds.toml`. `jobs.sync_license_kinds`가 이 테이블로 옮긴다
 --   (멱등. 데이터가 가리키는 종류를 등록표에서 빼면 아무것도 바꾸지 않고 실패한다).
 -- 종류를 더할 때 마이그레이션이 필요 없도록 CHECK 목록 대신 외래 키로 묶는다. 0011은 식품 3종 행을 함께 넣는다.
+-- 이 테이블은 참조 무결성(등록표에 없는 종류의 적재를 막는 외래 키)용 사본이다. 등록표의 화면 이름 `label`(T-132)은
+--   옮기지 않는다(컬럼·마이그레이션 없음) — API는 업종 이름·그룹을 프로세스 안 등록표(`kinds.registry()`)에서 읽어
+--   응답 `license_kind`로 보낸다(docs/30 §2). 그래서 `label`만 바꾼 등록표는 동기화해도 이 테이블이 바뀌지 않는다.
 CREATE TABLE license_kind (
   code            TEXT PRIMARY KEY CHECK (code ~ '^[a-z][a-z0-9_]*$'),
   name            TEXT NOT NULL,            -- 원천 표기 그대로 ('일반음식점', '제과점영업')
