@@ -879,6 +879,10 @@ export interface components {
             record_count: number;
             /** Open Now Count */
             open_now_count: number;
+            /** Open Now License Types */
+            open_now_license_types: string[];
+            /** Last Closed On */
+            last_closed_on: string | null;
         };
         /** FloorData */
         FloorData: {

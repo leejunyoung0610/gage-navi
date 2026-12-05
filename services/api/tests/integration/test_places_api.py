@@ -226,7 +226,16 @@ def test_place_lists_floors_and_floorless_history(api: TestClient) -> None:
     assert data["road_addr"] == "서울특별시 가상구 가상로 12"
     assert data["location"] == {"lat": pytest.approx(37.54), "lng": pytest.approx(127.07)}
     assert [f["floor"] for f in data["floors"]] == ["B1", "1", "2", "3"]
-    assert data["floors"][1] == {"floor": "1", "record_count": 4, "open_now_count": 1}
+    assert data["floors"][1] == {
+        "floor": "1",
+        "record_count": 4,
+        "open_now_count": 1,
+        # 건물 단면 한 줄 (T-133): 영업 중 A3(신고 지연 의심이어도 센다)의 종류.
+        # 고정 자리 없는 A5는 뺀다
+        "open_now_license_types": ["general_restaurant"],
+        # 폐업 처리 몰린 날의 폐업 A2도 그대로 센다. 숨김 A4(2005-06-30)는 보지 않는다
+        "last_closed_on": "2012-03-31",
+    }
     # 숨김(E3)·고정된 자리 없음(E4)은 빠지고, 개업일 오름차순
     floorless = data["history_without_floor"]
     assert [r["record_id"] for r in floorless] == [51, 52]
@@ -257,6 +266,48 @@ def test_place_lists_floors_and_floorless_history(api: TestClient) -> None:
             "group": {"code": "food", "name": registry().group("food").name},
         }
     ]
+
+
+def test_floor_lines_for_building_section(api: TestClient) -> None:
+    """층마다 영업 중 업종 코드와 가장 늦은 폐업일 (docs/30 §2 `floors`, T-133)."""
+    lines = {
+        f["floor"]: (f["open_now_license_types"], f["last_closed_on"])
+        for f in place(api)["data"]["floors"]
+    }
+    assert lines == {
+        "B1": ([], "2009-01-01"),  # 폐업만 4건
+        "1": (["general_restaurant"], "2012-03-31"),
+        "2": (["general_restaurant"], None),  # 영업 중 2건(같은 종류는 한 번), 폐업 없음
+        "3": ([], "2017-01-01"),
+    }
+
+
+def test_floor_lines_follow_hidden_records_and_registry_order(
+    api: TestClient, migrated_db_url: str
+) -> None:
+    """숨김 기록은 층 한 줄 값에서도 빠지고, 영업 중 종류는 등록표 순서다(T-133).
+
+    필지 응답 `license_kinds`에는 층 목록의 영업 중 종류도 들어간다(층 미상 기록은 일반음식점뿐).
+    """
+    _run(
+        migrated_db_url,
+        [
+            "INSERT INTO record_suppression (record_id, reason) VALUES (12, '가상 사유')",
+            "UPDATE license_record SET license_type = 'bakery' WHERE id = 21",
+            "UPDATE license_record SET license_type = 'rest_restaurant' WHERE id = 22",
+        ],
+    )
+    data = place(api)["data"]
+    floors = {f["floor"]: f for f in data["floors"]}
+    # 급증일 폐업 A2를 숨기면 남은 폐업 A1의 날짜
+    assert floors["1"]["last_closed_on"] == "2010-06-30"
+    order = registry().codes()
+    assert floors["2"]["open_now_license_types"] == sorted(
+        ["bakery", "rest_restaurant"], key=order.index
+    )
+    assert [k["code"] for k in data["license_kinds"]] == sorted(
+        ["general_restaurant", "rest_restaurant", "bakery"], key=order.index
+    )
 
 
 def test_license_kinds_once_per_response_in_registry_order(
@@ -320,6 +371,9 @@ def test_kind_missing_from_registry_is_left_out_not_an_error(
     ):
         assert "virtual_unlisted" in {r["license_type"] for r in records}
         assert [k["code"] for k in data["license_kinds"]] == ["general_restaurant"]
+    # 층 목록의 영업 중 종류도 코드는 그대로 나가고 이름은 목록에 없다(T-133). 경고는 응답마다 한 줄
+    floor_1 = next(f for f in place_data["floors"] if f["floor"] == "1")
+    assert floor_1["open_now_license_types"] == ["virtual_unlisted"]
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert warnings == ["places: license kind not in registry (virtual_unlisted)"] * 2
 

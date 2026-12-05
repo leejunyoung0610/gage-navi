@@ -17,10 +17,16 @@ from pydantic import BaseModel
 from app.core.errors import ApiError, ErrorCode, ErrorResponse
 from app.core.ratelimit import limit_lookup
 from app.core.request_id import current_request_id
-from app.location.kind_out import LicenseKindOut, license_kinds_out
+from app.location.kind_out import LicenseKindOut, license_kinds_out, registry_ordered
 from app.location.places import build
 from app.location.places.build import FloorScale, HiddenReason, RateRow, Record
-from app.location.places.queries import ModelCardRef, PlaceReader, reader_session
+from app.location.places.queries import (
+    FloorCount,
+    FloorLine,
+    ModelCardRef,
+    PlaceReader,
+    reader_session,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +78,10 @@ class FloorCountItem(BaseModel):
     floor: str
     record_count: int
     open_now_count: int
+    # 건물 단면 한 줄 (T-133, docs/40 §13.2): 영업 중 기록의 업종 코드.
+    # 등록표 순서이고 이름은 응답의 `license_kinds`에서 찾는다
+    open_now_license_types: list[str]
+    last_closed_on: date | None  # 폐업일이 있는 폐업 기록 중 가장 늦은 날. 없으면 null
 
 
 class PlaceData(BaseModel):
@@ -170,17 +180,32 @@ def _unavailable(where: str, exc: Exception) -> ApiError:
     return ApiError(ErrorCode.SERVICE_UNAVAILABLE, UNAVAILABLE_MESSAGE)
 
 
-def _kinds(records: Iterable[Record]) -> list[LicenseKindOut]:
-    """응답 `license_kinds`: 기록에 나오는 업종, 등록표 순서로 한 번씩 (docs/30 §2, T-132).
+def _kinds(codes: Iterable[str]) -> list[LicenseKindOut]:
+    """응답 `license_kinds`: 응답에 나오는 업종, 등록표 순서로 한 번씩 (docs/30 §2, T-132).
 
     등록표에 없는 종류는 넣지 않는다(이름을 지어내지 않는다, ADR-003). 오류로 만들지 않고 그
     요청에서 찾지 못한 코드만 한 줄 남긴다 — DB를 새 등록표로 동기화했는데 이 프로세스는 옛
     등록표인 배포 사이에 생길 수 있다.
     """
-    kinds, missing = license_kinds_out(record.license_type for record in records)
+    kinds, missing = license_kinds_out(codes)
     if missing:
         logger.warning("places: license kind not in registry (%s)", ", ".join(missing))
     return kinds
+
+
+def _floor_item(count: FloorCount, line: FloorLine | None) -> FloorCountItem:
+    """필지 응답 층 한 줄 (docs/30 §2 `floors`, T-133).
+
+    `floor_summary`(월간 빌드)와 요청 때 센 값(`H`)은 같은 기록에서 나온다. 요청 때 값이 없으면
+    (빌드와 정규화 사이 등) 영업 중 종류는 비우고 폐업일은 모른다(null)로 둔다 — 지어내지 않는다.
+    """
+    return FloorCountItem(
+        floor=count.floor,
+        record_count=count.record_count,
+        open_now_count=count.open_now_count,
+        open_now_license_types=[] if line is None else registry_ordered(line.open_license_types),
+        last_closed_on=None if line is None else line.last_closed_on,
+    )
 
 
 def _place_record(record: Record, as_of: date) -> PlaceRecord:
@@ -289,6 +314,7 @@ async def get_place(pnu: str, response: Response) -> PlaceResponse:
                 raise ApiError(ErrorCode.NO_HISTORY, NO_HISTORY_MESSAGE)
             as_of = await _as_of(reader)
             counts = await reader.floor_counts(pnu)
+            lines = await reader.floor_lines(pnu)
             floorless = await reader.records(pnu, None)
     except ApiError:
         raise
@@ -297,13 +323,9 @@ async def get_place(pnu: str, response: Response) -> PlaceResponse:
     location = None
     if parcel.lat is not None and parcel.lng is not None:
         location = Location(lat=parcel.lat, lng=parcel.lng)
-    floors = [
-        FloorCountItem(
-            floor=f, record_count=counts[f].record_count, open_now_count=counts[f].open_now_count
-        )
-        for f in parcel.floors
-        if f in counts
-    ]
+    floors = [_floor_item(counts[f], lines.get(f)) for f in parcel.floors if f in counts]
+    codes = [r.license_type for r in floorless]
+    codes += [code for item in floors for code in item.open_now_license_types]
     response.headers["Cache-Control"] = CACHE_CONTROL
     return PlaceResponse(
         data=PlaceData(
@@ -314,7 +336,7 @@ async def get_place(pnu: str, response: Response) -> PlaceResponse:
             floors=floors,
             records_without_floor=len(floorless),
             history_without_floor=[_place_record(r, as_of) for r in floorless],
-            license_kinds=_kinds(floorless),
+            license_kinds=_kinds(codes),
         ),
         meta=Meta(request_id=current_request_id(), data_as_of=as_of),
     )
@@ -369,7 +391,7 @@ async def get_floor(pnu: str, floor: str, response: Response) -> FloorResponse:
             ),
             history=[_floor_record(r, as_of) for r in history],
             ho_groups=[HoGroup(ho=ho, record_ids=ids) for ho, ids in build.ho_groups(history)],
-            license_kinds=_kinds(history),
+            license_kinds=_kinds(r.license_type for r in history),
             base_rate=base_rate,
             notices=build.notices(summary.has_concurrent, history, pre_2005_floorless),
             data_as_of=as_of,
