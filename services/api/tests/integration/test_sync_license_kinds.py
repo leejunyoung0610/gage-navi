@@ -19,6 +19,7 @@ from app.core.db import get_engine
 from app.location.kinds import Registry, parse_registry, registry
 from app.location.kinds_sync import KindSyncError, SyncResult, sync_kinds
 from jobs import sync_license_kinds as cli
+from tests.license_kinds_seed import SEED_0011
 
 FOOD3 = ("bakery", "general_restaurant", "rest_restaurant")
 
@@ -104,9 +105,24 @@ def execute(url: str, sql: str) -> list[Any]:
     return asyncio.run(run())
 
 
-def test_repository_registry_is_already_in_sync_after_migration(db_url: str) -> None:
-    result = sync(db_url, registry())
-    assert result == SyncResult(inserted=(), updated=(), deleted=(), unchanged=registry().codes())
+def test_repository_registry_after_migration(db_url: str) -> None:
+    """0011 시드 위에서 저장소 등록표를 동기화하면 시드에 없는 종류만 더하고 아무것도 지우지 않는다.
+
+    등록표에 종류를 더해도(T-131·T-111) 그대로 통과한다. 지금(식품 3종)은 바뀌는 것이 없다.
+    """
+    current = registry()
+    seed = {row[0]: row for row in SEED_0011}
+    result = sync(db_url, current)
+    assert result.deleted == ()
+    assert result.inserted == tuple(code for code in current.codes() if code not in seed)
+    assert result.updated == tuple(
+        k.code
+        for k in current.kinds
+        if k.code in seed
+        and (k.code, k.name, k.group, k.base_rate_group, k.dataset) != seed[k.code]
+    )
+    again = sync(db_url, current)
+    assert (again.inserted, again.updated, again.deleted) == ((), (), ())
 
 
 def test_sync_is_idempotent(db_url: str) -> None:

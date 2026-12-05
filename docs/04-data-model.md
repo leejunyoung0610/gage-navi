@@ -50,7 +50,7 @@ CREATE TABLE data_snapshot (
 CREATE TABLE license_raw (
   id            BIGSERIAL PRIMARY KEY,
   snapshot_id   BIGINT NOT NULL REFERENCES data_snapshot(id) ON DELETE CASCADE,
-  license_type  TEXT NOT NULL,          -- 외래 키 없음(스냅샷의 종류와 같다). 동기화는 원본 행이 남은 종류도 지우지 않는다
+  license_type  TEXT NOT NULL,          -- 외래 키 없음: 늘 같은 종류의 스냅샷과 함께 적재되고 스냅샷의 외래 키가 지킨다
   mgmt_no       TEXT NOT NULL,
   payload       JSONB NOT NULL,
   UNIQUE (snapshot_id, license_type, mgmt_no)

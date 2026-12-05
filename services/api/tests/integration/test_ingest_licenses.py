@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.location.ingest.license_file import IngestResult, LicenseFileError, ingest_file
+from app.location.kinds import REGISTRY_PATH, Registry, parse_registry
 from tests.license_csv import COLUMNS, ROWS, write_csv
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -157,6 +158,34 @@ def test_kind_missing_from_db_registry_is_rejected_with_a_hint(
     finally:
         execute(migrated_db_url, "UPDATE license_kind SET active = true WHERE code = 'bakery'")
     assert fetch_all(migrated_db_url, "SELECT count(*) AS n FROM data_snapshot")[0].n == before
+
+
+def test_kind_outside_base_rate_group_is_rejected_before_writing(
+    migrated_db_url: str, tmp_path: Path
+) -> None:
+    """기준율 그룹 밖 종류는 T-111 전까지 적재 입구에서 막는다 (T-130 가드, ADR-033).
+
+    등록표는 가상 예시: 식품 3종 + 기준율 그룹이 없는 종류 `virtual_kind`.
+    """
+    kinds = parse_registry(
+        REGISTRY_PATH.read_text("utf-8")
+        + '\n[[kind]]\ncode = "virtual_kind"\nname = "가상 예시 종류"\ndataset = "99999999"\n'
+        'group = "food"\nactive = true\n'
+    )
+    before = fetch_all(migrated_db_url, "SELECT count(*) AS n FROM data_snapshot")[0].n
+    with pytest.raises(LicenseFileError, match=r"virtual_kind.*T-111"):
+        asyncio.run(
+            _ingest_with(migrated_db_url, "virtual_kind", write_csv(tmp_path / "g.csv"), kinds)
+        )
+    assert fetch_all(migrated_db_url, "SELECT count(*) AS n FROM data_snapshot")[0].n == before
+
+
+async def _ingest_with(url: str, license_type: str, path: Path, kinds: Registry) -> IngestResult:
+    engine = create_async_engine(url, poolclass=NullPool)
+    try:
+        return await ingest_file(engine, license_type, path, kinds=kinds)
+    finally:
+        await engine.dispose()
 
 
 def test_seoul_general_restaurant_file_loads_539589_rows(migrated_db_url: str) -> None:
