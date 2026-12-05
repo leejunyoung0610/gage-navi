@@ -8,12 +8,16 @@
 #   웹에서 찾은 데이터셋 번호를 확인 없이 넣지 않는다(CLAUDE.md).
 # - 종류를 뺄 때: 데이터(스냅샷·기록)가 가리키지 않는 종류만 뺄 수 있다(동기화 잡이 막는다).
 #   데이터를 남긴 채 적재만 멈추려면 active = false.
+# - name: 원천 개방서비스 이름 그대로. label: 화면 이름(선택) — 원천 이름과 다르게 보여 줄 때만 적고, 없으면
+#   name과 같다. API가 응답 `license_kinds`로 보내고 웹은 그 값만 그린다(docs/30 §2, T-132). label은 DB
+#   `license_kind`에 옮기지 않는다(docs/04 §2) — label만 고친 등록표는 동기화할 것이 없다.
 # - base_rate_group: 기준율 통계 그룹. 사전 등록한 그룹(`kinds.REGISTERED_BASE_RATE_GROUPS`)에만
 #   넣는다(docs/10 §7.2, ADR-033). 키를 빼면 기준율에 넣지 않는다.
 # - no_fixed_place_categories: 고정된 자리가 없는 업태(원천 업태구분명 그대로). 자리 이력·통계에서
 #   뺀다(docs/10 §1.1).
 
-# 업종 그룹 — 화면에서 업종을 묶어 보여 줄 단위(docs/40 §13.3). 이름 문구는 T-132에서 확정한다
+# 업종 그룹 — 화면에서 업종을 묶어 보여 줄 단위(docs/40 §13.3). T-132부터 응답 `license_kinds`의 group에
+# 실리지만 아직 화면에 쓰지 않는다. 이름 문구는 🧑 확인 대기 — 화면에 처음 보이기 전(T-111)에 확정한다
 [[group]]
 code = "food"
 name = "음식점·제과점"
@@ -39,6 +43,7 @@ active = true
 [[kind]]
 code = "bakery"
 name = "제과점영업"
+label = "제과점"  # T-132 전 타임라인 문구 그대로 (웹 상수에서 옮김)
 dataset = "15044973"
 group = "food"
 base_rate_group = "food3"

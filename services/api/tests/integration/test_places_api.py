@@ -6,6 +6,7 @@ API가 테이블을 어떻게 읽고 고르는지만 본다. 빌드 자체는 te
 
 import asyncio
 import json
+import logging
 import re
 from collections.abc import Iterator
 from typing import Any
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.core.ratelimit import lookup_limiter
+from app.location.kinds import registry
 from app.location.places import queries
 from app.main import app
 
@@ -246,6 +248,80 @@ def test_place_lists_floors_and_floorless_history(api: TestClient) -> None:
     assert floorless[1]["tenure_days"] == 3932  # 영업 중: 기준일 2026-10-07까지
     assert floorless[1]["bulk_closure_detail"] is None
     assert "stale_suspect" not in floorless[0]
+    # 업종은 응답에 한 번 (docs/30 `license_kinds`, T-132)
+    assert data["license_kinds"] == [
+        {
+            "code": "general_restaurant",
+            "name": "일반음식점",
+            "label": "일반음식점",
+            "group": {"code": "food", "name": registry().group("food").name},
+        }
+    ]
+
+
+def test_license_kinds_once_per_response_in_registry_order(
+    api: TestClient, migrated_db_url: str
+) -> None:
+    """업종 정보는 기록마다가 아니라 응답에 한 번, 그 응답의 기록에 나오는 종류만(T-132).
+
+    제과점영업의 화면 이름은 "제과점"(T-132 전 웹 문구). 순서는 등록표 순서다.
+    """
+    _run(migrated_db_url, ["UPDATE license_record SET license_type = 'bakery' WHERE id = 13"])
+    data = floor(api, "1")
+    assert [r["license_type"] for r in data["history"]] == [
+        "general_restaurant",
+        "general_restaurant",
+        "bakery",
+    ]
+    assert all("license_kind" not in r for r in data["history"])
+    kinds = data["license_kinds"]
+    order = registry().codes()
+    assert [k["code"] for k in kinds] == sorted(["bakery", "general_restaurant"], key=order.index)
+    bakery = next(k for k in kinds if k["code"] == "bakery")
+    assert (bakery["name"], bakery["label"], bakery["group"]["code"]) == (
+        "제과점영업",
+        "제과점",
+        "food",
+    )
+    # 다른 층은 그 층 기록의 종류만
+    assert [k["code"] for k in floor(api, "2")["license_kinds"]] == ["general_restaurant"]
+
+
+def test_license_kinds_is_empty_without_records(api: TestClient, migrated_db_url: str) -> None:
+    _run(
+        migrated_db_url, ["INSERT INTO record_suppression (record_id, reason) VALUES (61, '가상')"]
+    )
+    data = place(api, P_NO_FLOOR)["data"]
+    assert data["history_without_floor"] == [] and data["license_kinds"] == []
+
+
+def test_kind_missing_from_registry_is_left_out_not_an_error(
+    api: TestClient, migrated_db_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """DB에는 있지만 API 프로세스의 등록표에는 없는 종류(배포 사이): 목록에 넣지 않는다.
+
+    이름을 지어내지 않고, 응답은 200 그대로이고, 기록은 코드 그대로 나간다. 찾지 못한 코드만 경고
+    로그에 남는다(docs/30 §2 `license_kinds`). `virtual_unlisted`는 가상 예시 종류다.
+    """
+    _run(
+        migrated_db_url,
+        [
+            "INSERT INTO license_kind (code, name, group_code) "
+            "VALUES ('virtual_unlisted', '가상 예시 종류', 'virtual')",
+            "UPDATE license_record SET license_type = 'virtual_unlisted' WHERE id IN (13, 52)",
+        ],
+    )
+    with caplog.at_level(logging.WARNING, logger="app.location.places.router"):
+        place_data = place(api)["data"]
+        floor_data = floor(api, "1")
+    for data, records in (
+        (place_data, place_data["history_without_floor"]),
+        (floor_data, floor_data["history"]),
+    ):
+        assert "virtual_unlisted" in {r["license_type"] for r in records}
+        assert [k["code"] for k in data["license_kinds"]] == ["general_restaurant"]
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert warnings == ["places: license kind not in registry (virtual_unlisted)"] * 2
 
 
 def test_parcel_without_any_floor_is_normal(api: TestClient) -> None:

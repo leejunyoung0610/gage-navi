@@ -7,9 +7,11 @@ import re
 
 import pytest
 
+from app.location.kind_out import KindGroupOut, LicenseKindOut, license_kinds_out
 from app.location.kinds import (
     FOOD3,
     REGISTRY_PATH,
+    KindGroup,
     LicenseKind,
     RegistryError,
     StatsScopeError,
@@ -30,6 +32,7 @@ name = "가상 예시 묶음"
 [[kind]]
 code = "virtual_food"
 name = "가상 예시 음식점"
+label = "가상 예시 식당"
 dataset = "99999999"
 group = "food"
 base_rate_group = "food3"
@@ -61,7 +64,7 @@ def test_food3_kinds_keep_their_values() -> None:
     current = registry()
     assert current.members(FOOD3) == FOOD3_KINDS
     assert set(FOOD3_KINDS) <= set(current.active_codes())
-    assert [current.label(code) for code in FOOD3_KINDS] == [
+    assert [current.get(code).name for code in FOOD3_KINDS] == [
         "일반음식점",
         "휴게음식점",
         "제과점영업",
@@ -70,6 +73,17 @@ def test_food3_kinds_keep_their_values() -> None:
     assert {code: fixed[code] for code in FOOD3_KINDS} == {
         code: frozenset({"푸드트럭", "이동조리"}) for code in FOOD3_KINDS
     }
+
+
+def test_food3_screen_labels_keep_the_t132_copy() -> None:
+    """화면 이름(`label`)은 T-132 전 웹 상수의 문구 그대로다 — 제과점영업만 "제과점"(타임라인).
+
+    웹은 이 값을 응답 `license_kind.label`로 받아 그린다(docs/30 §2). 이름을 바꾸면 화면 문구가
+    바뀐다.
+    """
+    current = registry()
+    assert [current.label(code) for code in FOOD3_KINDS] == ["일반음식점", "휴게음식점", "제과점"]
+    assert [current.group(current.get(code).group).code for code in FOOD3_KINDS] == ["food"] * 3
 
 
 def test_card_license_types_match_the_response_model() -> None:
@@ -96,9 +110,14 @@ def test_valid_registry_parses() -> None:
     assert parsed.codes() == ("virtual_food", "virtual_shop")
     assert parsed.active_codes() == ("virtual_food",)
     assert parsed.members(FOOD3) == ("virtual_food",)
+    assert parsed.group("food") == KindGroup(code="food", name="가상 예시 묶음")
+    assert parsed.get("virtual_food").label == parsed.label("virtual_food") == "가상 예시 식당"
+    assert parsed.get("virtual_food").name == "가상 예시 음식점"
+    # label이 없으면 화면 이름 = 원천 이름
     assert parsed.get("virtual_shop") == LicenseKind(
         code="virtual_shop",
         name="가상 예시 상점",
+        label="가상 예시 상점",
         dataset="99999998",
         group="food",
         base_rate_group=None,
@@ -107,6 +126,8 @@ def test_valid_registry_parses() -> None:
     )
     with pytest.raises(RegistryError, match="등록표에 없는"):
         parsed.get("pub")
+    with pytest.raises(RegistryError, match="등록표에 없는 업종 그룹"):
+        parsed.group("retail")
 
 
 @pytest.mark.parametrize(
@@ -120,8 +141,13 @@ def test_valid_registry_parses() -> None:
         (_replace("active = false\n", ""), "빠진 키 active"),
         (_replace('name = "가상 예시 묶음"\n', ""), r"group\[0\]: 빠진 키 name"),
         (_replace('name = "가상 예시 상점"', 'name = "  "'), r"kind\[1\]\.name: 비어 있지 않은"),
+        # 화면 이름(label, T-132): 선택 키지만 쓰면 비어 있지 않은 글자
+        (_replace('label = "가상 예시 식당"', 'label = ""'), r"kind\[0\]\.label: 비어 있지 않은"),
+        (_replace('label = "가상 예시 식당"', 'label = "  "'), r"kind\[0\]\.label: 비어 있지 않은"),
+        (_replace('label = "가상 예시 식당"', "label = 3"), r"kind\[0\]\.label: 비어 있지 않은"),
         # 알 수 없는 키
-        (_replace("active = false", 'active = false\nlabel = "가상"'), "모르는 키 label"),
+        (_replace("active = false", 'active = false\nicon = "가상"'), "모르는 키 icon"),
+        (_replace('label = "가상 예시 식당"', 'labels = "가상"'), "모르는 키 labels"),
         (
             _replace('name = "가상 예시 묶음"', 'name = "가상 예시 묶음"\ncolor = "red"'),
             "모르는 키 color",
@@ -152,7 +178,11 @@ def test_valid_registry_parses() -> None:
         "missing-active",
         "group-missing-name",
         "blank-name",
+        "empty-label",
+        "blank-label",
+        "label-not-string",
         "unknown-kind-key",
+        "misspelled-label",
         "unknown-group-key",
         "unknown-top-key",
         "bad-code",
@@ -190,3 +220,65 @@ def test_stats_scope_stops_outside_food3(codes: list[str]) -> None:
     """기준율 그룹이 없거나 등록표에 없는 종류가 섞이면 이력·통계를 계산하지 않는다(ADR-033)."""
     with pytest.raises(StatsScopeError, match=codes[1]):
         ensure_stats_scope(codes, parse_registry(VALID))
+
+
+# --- 응답 모양 (docs/30 §2 `license_kinds`, T-132) ----------------------------------------------
+
+
+def test_license_kinds_out_uses_registry_values_and_order() -> None:
+    parsed = parse_registry(VALID)
+    group = KindGroupOut(code="food", name="가상 예시 묶음")
+    # 기록 순서·중복과 상관없이 등록표 순서로 한 번씩
+    kinds, missing = license_kinds_out(
+        ["virtual_shop", "virtual_food", "virtual_shop", "virtual_food"], parsed
+    )
+    assert kinds == [
+        LicenseKindOut(
+            code="virtual_food", name="가상 예시 음식점", label="가상 예시 식당", group=group
+        ),
+        # label이 없는 종류는 화면 이름 = 원천 이름
+        LicenseKindOut(
+            code="virtual_shop", name="가상 예시 상점", label="가상 예시 상점", group=group
+        ),
+    ]
+    assert missing == []
+    assert license_kinds_out([], parsed) == ([], [])
+
+
+def test_license_kinds_out_leaves_out_unregistered_kinds() -> None:
+    """등록표에 없는 종류는 이름을 지어내지 않고 목록에서 뺀다(ADR-003).
+
+    빠진 코드는 따로 돌려준다(경고 로그용).
+    """
+    kinds, missing = license_kinds_out(["pub", "virtual_shop", "bar", "pub"], parse_registry(VALID))
+    assert [kind.code for kind in kinds] == ["virtual_shop"]
+    assert missing == ["bar", "pub"]
+
+
+def test_license_kinds_out_defaults_to_repository_registry() -> None:
+    kinds, missing = license_kinds_out(["bakery"])
+    assert missing == []
+    assert [kind.model_dump() for kind in kinds] == [
+        {
+            "code": "bakery",
+            "name": "제과점영업",
+            "label": "제과점",
+            "group": {"code": "food", "name": registry().group("food").name},
+        }
+    ]
+
+
+def test_license_kind_out_rejects_unknown_fields() -> None:
+    """응답 모델은 모르는 필드를 받지 않는다(extra="forbid")."""
+    with pytest.raises(ValueError, match="extra"):
+        KindGroupOut.model_validate({"code": "food", "name": "가상", "color": "red"})
+    with pytest.raises(ValueError, match="extra"):
+        LicenseKindOut.model_validate(
+            {
+                "code": "virtual_food",
+                "name": "가상",
+                "label": "가상",
+                "group": {"code": "food", "name": "가상"},
+                "dataset": "99999999",
+            }
+        )

@@ -10,6 +10,8 @@ import { FloorTimeline, type TimelineRecord } from "@/components/FloorTimeline";
 import { INITIAL_COUNT } from "@/lib/timeline";
 import { HO_GROUP_COLORS, hoMarks } from "@/lib/place";
 
+import { kindsFor } from "./license-kinds";
+
 afterEach(cleanup);
 
 const AS_OF = "2026-11-01"; // 가상 예시 기준일
@@ -31,6 +33,20 @@ const record = (overrides: Partial<TimelineRecord> = {}): TimelineRecord => ({
   ...overrides,
 });
 
+type Props = Parameters<typeof FloorTimeline>[0];
+
+/**
+ * 응답처럼 업종 목록(`license_kinds`)을 기록의 종류 코드로 등록표에서 만들어 넘긴다 (docs/30 §2, T-132).
+ * `licenseKinds`를 따로 주면(undefined 포함) 그 값을 쓴다
+ */
+function Timeline(props: Omit<Props, "licenseKinds"> & { licenseKinds?: Props["licenseKinds"] }) {
+  const kinds =
+    "licenseKinds" in props
+      ? props.licenseKinds
+      : kindsFor(props.history.map((record) => record.license_type));
+  return <FloorTimeline {...props} licenseKinds={kinds} />;
+}
+
 const items = () => screen.getAllByRole("listitem");
 const dotColors = (item: HTMLElement) =>
   within(item)
@@ -45,7 +61,7 @@ describe("FloorTimeline", () => {
     const d = record({ record_id: 4, name: "가상가게 라", ho_list: ["102"] });
     const e = record({ record_id: 5, name: "가상가게 마", ho_list: ["103"] }); // 혼자라 그룹 없음
     render(
-      <FloorTimeline
+      <Timeline
         history={[a, b, c, d, e]}
         hoGroups={[
           { ho: "101", record_ids: [1, 3] },
@@ -81,7 +97,7 @@ describe("FloorTimeline", () => {
       record({ record_id: i + 1, name: `가상가게 ${i + 1}`, ho_list: ["201"] }),
     );
     render(
-      <FloorTimeline
+      <Timeline
         history={history}
         hoGroups={[{ ho: "201", record_ids: [1, 45] }]}
         dataAsOf={AS_OF}
@@ -98,7 +114,7 @@ describe("FloorTimeline", () => {
 
   it(`${INITIAL_COUNT}건 이하면 전체 보기 버튼이 없다`, () => {
     render(
-      <FloorTimeline
+      <Timeline
         history={Array.from({ length: INITIAL_COUNT }, () => record())}
         dataAsOf={AS_OF}
         label="층 미상"
@@ -109,7 +125,7 @@ describe("FloorTimeline", () => {
 
   it("기간·기간 길이·업태 (docs/40 §4.4-5)", () => {
     render(
-      <FloorTimeline
+      <Timeline
         history={[
           record({ name: "닫은 가게" }),
           record({
@@ -136,9 +152,67 @@ describe("FloorTimeline", () => {
     expect(noEnd!.textContent).toContain("일반음식점"); // 업태가 없으면 업종
   });
 
+  it("업태가 없으면 서버가 준 업종 화면 이름 — 지금 문구 그대로 (T-132)", () => {
+    // 이름은 등록표 값(응답 license_kinds의 label)이다. 제과점영업은 화면에서 "제과점"(T-132 전 문구)
+    render(
+      <Timeline
+        history={[
+          record({ name: "가상일반", biz_category: null }),
+          record({ name: "가상휴게", biz_category: null, license_type: "rest_restaurant" }),
+          record({ name: "가상빵집", biz_category: null, license_type: "bakery" }),
+          record({ name: "가상업태", biz_category: "제과점영업 업태 가상" }),
+        ]}
+        dataAsOf={AS_OF}
+        label="층 이력"
+      />,
+    );
+    const [general, rest, bakery, withCategory] = items() as HTMLElement[];
+    expect(within(general!).getByText("일반음식점")).toBeTruthy();
+    expect(within(rest!).getByText("휴게음식점")).toBeTruthy();
+    expect(within(bakery!).getByText("제과점")).toBeTruthy(); // "제과점영업"이 아니다
+    expect(bakery!.textContent).not.toContain("제과점영업");
+    // 업태가 있으면 업태만 (업종 이름은 쓰지 않는다)
+    expect(within(withCategory!).getByText("제과점영업 업태 가상")).toBeTruthy();
+    expect(withCategory!.textContent).not.toContain("일반음식점");
+  });
+
+  it("업종 목록에 없는 종류(등록표에 없음)면 업종 줄을 비우고 코드를 보여 주지 않아요", () => {
+    // 배포 사이에 API 등록표가 DB보다 옛것이면 서버가 목록에서 뺀다 (docs/30 §2). 가상 예시 종류
+    render(
+      <Timeline
+        history={[
+          record({ name: "가상미상", biz_category: null, license_type: "virtual_unlisted" }),
+          record({ name: "가상일반", biz_category: null }),
+        ]}
+        dataAsOf={AS_OF}
+        label="층 이력"
+      />,
+    );
+    const [unlisted, general] = items() as HTMLElement[];
+    expect(unlisted!.textContent).toContain("가상미상");
+    expect(unlisted!.textContent).toContain("2011.03 – 2013.08 · 2년 5개월");
+    expect(unlisted!.textContent).not.toContain("virtual_unlisted");
+    expect(unlisted!.textContent).not.toMatch(/음식점|제과점/);
+    expect(within(general!).getByText("일반음식점")).toBeTruthy();
+  });
+
+  it("license_kinds가 없는 예전 응답(캐시)이어도 목록이 그려지고 업종 줄만 비어요", () => {
+    render(
+      <Timeline
+        history={[record({ name: "가상예전", biz_category: null })]}
+        licenseKinds={undefined}
+        dataAsOf={AS_OF}
+        label="층 이력"
+      />,
+    );
+    const [item] = items() as HTMLElement[];
+    expect(item!.textContent).toContain("가상예전");
+    expect(item!.textContent).not.toMatch(/음식점|제과점|general_restaurant/);
+  });
+
   it("배지와 설명 — 폐업 처리 몰린 날·같은 호수에 새 신고 (ADR-020, ADR-023)", () => {
     render(
-      <FloorTimeline
+      <Timeline
         history={[
           record({
             bulk_closure: true,
@@ -172,7 +246,7 @@ describe("FloorTimeline", () => {
   });
 
   it("정정 요청 시트 밖에서는 기록별 정정 버튼을 그리지 않는다", () => {
-    render(<FloorTimeline history={[record()]} dataAsOf={AS_OF} label="층 이력" />);
+    render(<Timeline history={[record()]} dataAsOf={AS_OF} label="층 이력" />);
     expect(screen.queryByRole("button", { name: "이 기록 정정 요청" })).toBeNull();
   });
 });

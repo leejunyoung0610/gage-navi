@@ -22,6 +22,7 @@ import {
   type BucketOut,
   type Coverage,
   type GroupRateOut,
+  type LicenseKind,
   type ModelCard,
   type ModelCardData,
   type ScaleResult,
@@ -138,7 +139,7 @@ export function Methodology({ data }: { data: ModelCardData }) {
       <PlaceDefinition />
       <ClosureDefinition card={card} />
       <SurgeDays card={card} />
-      <Sensitivity card={card} />
+      <Sensitivity card={card} kinds={data.base_rate_kinds} />
       <Results card={card} />
       <Limits card={card} />
       <Updates card={card} methodVersion={data.method_version} match={match} />
@@ -374,7 +375,13 @@ function CensoredNote({
   );
 }
 
-function Sensitivity({ card }: { card: ModelCard | null }) {
+function Sensitivity({
+  card,
+  kinds,
+}: {
+  card: ModelCard | null;
+  kinds: readonly LicenseKind[] | undefined;
+}) {
   const sensitivity = card?.sensitivity ?? null;
   const robustness = card?.robustness ?? null;
   return (
@@ -409,18 +416,37 @@ function Sensitivity({ card }: { card: ModelCard | null }) {
               holds(result) ? "유지" : "유지 안 됨",
             ])}
           />
-          <DataTable
-            caption="참고: 인허가 종류별 (판정에 쓰지 않아요)"
-            headers={["종류", ...COMPARISON_HEADERS]}
-            rows={[
-              ["일반음식점", ...comparisonCells(sensitivity.license_type.general_restaurant)],
-              ["휴게음식점", ...comparisonCells(sensitivity.license_type.rest_restaurant)],
-              ["제과점영업", ...comparisonCells(sensitivity.license_type.bakery)],
-            ]}
-          />
+          <LicenseTypeTable sensitivity={sensitivity} kinds={kinds} />
         </>
       )}
     </Section>
+  );
+}
+
+/**
+ * 참고: 인허가 종류별 (docs/40 §4.9, T-132). 행 순서·이름은 서버 값 `base_rate_kinds`(등록표)의 순서·
+ * `name`(원천 이름)이고 웹에 종류 코드·이름을 두지 않는다(ADR-033). 결과가 없는 종류는 행을 그리지 않는다.
+ * 이 항목이 생기기 전의 응답이 캐시(1일)에 남아 있으면 표만 빼고 페이지는 연다
+ */
+function LicenseTypeTable({
+  sensitivity,
+  kinds,
+}: {
+  sensitivity: NonNullable<ModelCard["sensitivity"]>;
+  kinds: readonly LicenseKind[] | undefined;
+}) {
+  const results = new Map<string, SettingResult>(Object.entries(sensitivity.license_type));
+  const rows = (kinds ?? []).flatMap((kind) => {
+    const result = results.get(kind.code);
+    return result ? [[kind.name, ...comparisonCells(result)]] : [];
+  });
+  if (rows.length === 0) return null;
+  return (
+    <DataTable
+      caption="참고: 인허가 종류별 (판정에 쓰지 않아요)"
+      headers={["종류", ...COMPARISON_HEADERS]}
+      rows={rows}
+    />
   );
 }
 

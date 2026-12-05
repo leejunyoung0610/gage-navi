@@ -893,6 +893,8 @@ export interface components {
             history: components["schemas"]["FloorRecord"][];
             /** Ho Groups */
             ho_groups: components["schemas"]["HoGroup"][];
+            /** License Kinds */
+            license_kinds: components["schemas"]["LicenseKindOut"][];
             base_rate: components["schemas"]["BaseRate"] | null;
             /** Notices */
             notices: string[];
@@ -1008,6 +1010,29 @@ export interface components {
             record_ids: number[];
         };
         /**
+         * KindGroupOut
+         * @description 업종 그룹 — 화면에서 업종을 묶어 보여 줄 단위 (docs/40 §13.3).
+         */
+        KindGroupOut: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * LicenseKindOut
+         * @description 업종 하나. `name` = 원천 개방서비스 이름, `label` = 화면 이름(없으면 `name`).
+         */
+        LicenseKindOut: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            /** Label */
+            label: string;
+            group: components["schemas"]["KindGroupOut"];
+        };
+        /**
          * LicenseTypeOut
          * @description 인허가 종류별 결과. 판정에 넣지 않는다 (docs/10 §7.3).
          */
@@ -1108,6 +1133,8 @@ export interface components {
             /** Method Version */
             method_version: string | null;
             model_card: components["schemas"]["ModelCardPayload"] | null;
+            /** Base Rate Kinds */
+            base_rate_kinds: components["schemas"]["LicenseKindOut"][];
             search_match: components["schemas"]["SearchMatchPayload"] | null;
             coverage: components["schemas"]["Coverage"] | null;
         };
@@ -1199,6 +1226,8 @@ export interface components {
             records_without_floor: number;
             /** History Without Floor */
             history_without_floor: components["schemas"]["PlaceRecord"][];
+            /** License Kinds */
+            license_kinds: components["schemas"]["LicenseKindOut"][];
         };
         /** PlaceRecord */
         PlaceRecord: {

@@ -3,16 +3,10 @@
 import { useMemo, useState } from "react";
 
 import { formatCount } from "@/lib/format";
-import { hoMarks, type HoGroup, type HoMark } from "@/lib/place";
+import { hoMarks, type HoGroup, type HoMark, type LicenseKind } from "@/lib/place";
 import { INITIAL_COUNT, recordPeriod, STATUS_BADGES, type TimelineRecord } from "@/lib/timeline";
 
 export type { TimelineRecord } from "@/lib/timeline";
-
-const LICENSE_LABELS: Record<string, string> = {
-  general_restaurant: "일반음식점",
-  rest_restaurant: "휴게음식점",
-  bakery: "제과점",
-};
 
 const TEXT = {
   bulk: "폐업 처리 몰린 날",
@@ -56,14 +50,17 @@ function HoDots({ marks }: { marks: HoMark[] }) {
 function Item({
   record,
   marks,
+  kindLabel,
   dataAsOf,
 }: {
   record: TimelineRecord;
   marks: HoMark[];
+  kindLabel: string | null;
   dataAsOf: string;
 }) {
   const { text, length } = recordPeriod(record, dataAsOf);
-  const category = record.biz_category ?? LICENSE_LABELS[record.license_type] ?? null;
+  // 업태가 없으면 업종 화면 이름(서버 값, docs/40 §4.4-5 · T-132). 목록에 없는 종류면 비운다
+  const category = record.biz_category ?? kindLabel;
   const statusBadge = STATUS_BADGES[record.status];
   const bulk = bulkNote(record);
   return (
@@ -99,12 +96,18 @@ function Item({
  */
 export function FloorTimeline({
   history,
+  licenseKinds,
   hoGroups = [],
   dataAsOf,
   label,
   initialCount = INITIAL_COUNT,
 }: {
   history: readonly TimelineRecord[];
+  /**
+   * 응답의 `license_kinds`(docs/30 §2, T-132). 기록의 `license_type` 코드로 화면 이름을 찾는다.
+   * 이 필드가 생기기 전 응답이 캐시(1일)에 남아 있으면 없다 — 그때는 업종 이름만 비운다
+   */
+  licenseKinds: readonly LicenseKind[] | undefined;
   hoGroups?: readonly HoGroup[];
   dataAsOf: string;
   label: string;
@@ -112,6 +115,10 @@ export function FloorTimeline({
 }) {
   const [expanded, setExpanded] = useState(false);
   const marks = useMemo(() => hoMarks(hoGroups), [hoGroups]);
+  const kindLabels = useMemo(
+    () => new Map((licenseKinds ?? []).map((kind) => [kind.code, kind.label])),
+    [licenseKinds],
+  );
   const shown = expanded ? history : history.slice(0, initialCount);
   return (
     <div>
@@ -121,6 +128,7 @@ export function FloorTimeline({
             key={record.record_id}
             record={record}
             marks={marks.get(record.record_id) ?? []}
+            kindLabel={kindLabels.get(record.license_type) ?? null}
             dataAsOf={dataAsOf}
           />
         ))}

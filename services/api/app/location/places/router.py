@@ -1,10 +1,12 @@
 """GET /api/v1/places/{pnu}, GET /api/v1/places/{pnu}/floors/{floor} (docs/30 §2).
 
 응답에 전화번호 등 개인 연락처 필드를 넣지 않는다(정규화 테이블에도 없다).
+업종 이름·그룹은 응답에 한 번(`license_kinds`) 저장소 등록표에서 만든다(T-132, ADR-033).
 """
 
 import logging
 import re
+from collections.abc import Iterable
 from datetime import date
 from decimal import Decimal
 from typing import Literal
@@ -15,6 +17,7 @@ from pydantic import BaseModel
 from app.core.errors import ApiError, ErrorCode, ErrorResponse
 from app.core.ratelimit import limit_lookup
 from app.core.request_id import current_request_id
+from app.location.kind_out import LicenseKindOut, license_kinds_out
 from app.location.places import build
 from app.location.places.build import FloorScale, HiddenReason, RateRow, Record
 from app.location.places.queries import ModelCardRef, PlaceReader, reader_session
@@ -45,7 +48,7 @@ class BulkClosureDetail(BaseModel):
 class PlaceRecord(BaseModel):
     record_id: int
     name: str
-    license_type: str
+    license_type: str  # 업종 코드. 이름·그룹은 응답의 `license_kinds` (T-132)
     biz_category: str | None
     opened_on: date | None
     closed_on: date | None
@@ -79,6 +82,7 @@ class PlaceData(BaseModel):
     floors: list[FloorCountItem]
     records_without_floor: int
     history_without_floor: list[PlaceRecord]
+    license_kinds: list[LicenseKindOut]  # 이 응답의 기록에 나오는 업종, 등록표 순서 (T-132)
 
 
 class Meta(BaseModel):
@@ -141,6 +145,7 @@ class FloorData(BaseModel):
     summary: FloorSummary
     history: list[FloorRecord]
     ho_groups: list[HoGroup]
+    license_kinds: list[LicenseKindOut]  # 이 층 이력에 나오는 업종, 등록표 순서 (T-132)
     base_rate: BaseRate | None  # 기준율 모형 카드가 아직 없으면 null
     notices: list[str]
     data_as_of: date
@@ -163,6 +168,19 @@ def check_pnu(pnu: str) -> None:
 def _unavailable(where: str, exc: Exception) -> ApiError:
     logger.warning("places: %s failed (%s)", where, type(exc).__name__)
     return ApiError(ErrorCode.SERVICE_UNAVAILABLE, UNAVAILABLE_MESSAGE)
+
+
+def _kinds(records: Iterable[Record]) -> list[LicenseKindOut]:
+    """응답 `license_kinds`: 기록에 나오는 업종, 등록표 순서로 한 번씩 (docs/30 §2, T-132).
+
+    등록표에 없는 종류는 넣지 않는다(이름을 지어내지 않는다, ADR-003). 오류로 만들지 않고 그
+    요청에서 찾지 못한 코드만 한 줄 남긴다 — DB를 새 등록표로 동기화했는데 이 프로세스는 옛
+    등록표인 배포 사이에 생길 수 있다.
+    """
+    kinds, missing = license_kinds_out(record.license_type for record in records)
+    if missing:
+        logger.warning("places: license kind not in registry (%s)", ", ".join(missing))
+    return kinds
 
 
 def _place_record(record: Record, as_of: date) -> PlaceRecord:
@@ -296,6 +314,7 @@ async def get_place(pnu: str, response: Response) -> PlaceResponse:
             floors=floors,
             records_without_floor=len(floorless),
             history_without_floor=[_place_record(r, as_of) for r in floorless],
+            license_kinds=_kinds(floorless),
         ),
         meta=Meta(request_id=current_request_id(), data_as_of=as_of),
     )
@@ -350,6 +369,7 @@ async def get_floor(pnu: str, floor: str, response: Response) -> FloorResponse:
             ),
             history=[_floor_record(r, as_of) for r in history],
             ho_groups=[HoGroup(ho=ho, record_ids=ids) for ho, ids in build.ho_groups(history)],
+            license_kinds=_kinds(history),
             base_rate=base_rate,
             notices=build.notices(summary.has_concurrent, history, pre_2005_floorless),
             data_as_of=as_of,
