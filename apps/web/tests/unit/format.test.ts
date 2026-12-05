@@ -7,6 +7,7 @@ import {
   formatFloatRate,
   formatFloatRateRange,
   formatFloor,
+  formatFloorRange,
   formatMonths,
   formatPeriod,
   formatPValue,
@@ -17,6 +18,7 @@ import {
   formatStat,
   formatStatRange,
   formatWon,
+  formatYear,
   formatYearMonth,
   monthsBetween,
 } from "@/lib/format";
@@ -143,6 +145,21 @@ describe("층 이력 화면 형식", () => {
 
   it.each(["0", "B0", "100", "b1", "1F", ""])("층 형식이 아니면 오류: %s", (floor) => {
     expect(() => formatFloor(floor)).toThrow(RangeError);
+  });
+
+  it("층 범위(건물 단면의 기록 없는 층 묶음, T-133)", () => {
+    expect(formatFloorRange("3", "3")).toBe("3층");
+    expect(formatFloorRange("4", "2")).toBe("2~4층");
+    expect(formatFloorRange("2", "14")).toBe("2~14층");
+    expect(formatFloorRange("B2", "B3")).toBe("지하 2~3층");
+    expect(formatFloorRange("B1", "B1")).toBe("지하 1층");
+    expect(() => formatFloorRange("B1", "1")).toThrow(RangeError);
+    expect(() => formatFloorRange("RF", "2")).toThrow(RangeError);
+  });
+
+  it("연도", () => {
+    expect(formatYear("2019-08-30")).toBe("2019년");
+    expect(() => formatYear("2019-13-01")).toThrow(RangeError);
   });
 
   it("연월·달력 개월 수", () => {

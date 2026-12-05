@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
+import { BuildingSection } from "@/components/BuildingSection";
 import { CorrectionButton, CorrectionProvider } from "@/components/CorrectionSheet";
 import { FloorTimeline } from "@/components/FloorTimeline";
 import { PlaceMap } from "@/components/PlaceMap";
 import { RelatedParcels } from "@/components/RelatedParcels";
-import { formatCount, formatFloor } from "@/lib/format";
-import { fetchPlace, fetchSnapshotMonth, type PlaceData } from "@/lib/place";
+import { formatCount } from "@/lib/format";
+import { fetchPlace, fetchSnapshotMonth } from "@/lib/place";
 
 // ISR 1일 (docs/40 §2). 정정 요청 처리 때는 API가 /api/revalidate로 바로 재생성한다
 export const revalidate = 86400;
@@ -64,8 +65,9 @@ export default async function PlacePage({ params }: { params: Params }) {
           <h1 className="text-xl font-bold break-words">{data.jibun_label}</h1>
           {data.road_addr && <p className="text-muted break-words">{data.road_addr}</p>}
         </header>
+        {/* 건물 단면이 먼저 — 검색 다음 화면의 할 일은 층 고르기(docs/40 §4.3·§13.2, T-133). 지도는 위치 확인용 */}
+        <BuildingSection pnu={data.pnu} floors={data.floors} licenseKinds={data.license_kinds} />
         {data.location && <PlaceMap lat={data.location.lat} lng={data.location.lng} />}
-        <FloorList data={data} />
         <RelatedParcels pnu={data.pnu} jibunLabel={data.jibun_label} />
         {data.records_without_floor > 0 && (
           <section aria-labelledby="floorless-title" className="space-y-2">
@@ -87,32 +89,5 @@ export default async function PlacePage({ params }: { params: Params }) {
         <CorrectionButton />
       </main>
     </CorrectionProvider>
-  );
-}
-
-function FloorList({ data }: { data: PlaceData }) {
-  if (data.floors.length === 0) return null;
-  return (
-    <section aria-labelledby="floors-title">
-      <h2 id="floors-title" className="font-bold">
-        층 고르기
-      </h2>
-      <ul className="divide-line mt-2 divide-y">
-        {data.floors.map((floor) => (
-          <li key={floor.floor}>
-            <Link
-              href={`/place/${data.pnu}/${floor.floor}`}
-              className="min-h-touch flex items-center justify-between gap-2 py-2"
-            >
-              <span className="font-bold">{formatFloor(floor.floor)}</span>
-              <span className="text-muted text-sm">
-                기록 {formatCount(floor.record_count)}건 · 영업 중{" "}
-                {formatCount(floor.open_now_count)}곳
-              </span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
