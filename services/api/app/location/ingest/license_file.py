@@ -17,7 +17,8 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-LICENSE_TYPES = ("general_restaurant", "rest_restaurant", "bakery")
+from app.location.kinds import registry
+
 ROLLED_BACK = "rolled_back"  # docs/04 data_snapshot.status (T-114)
 SOURCE_FILE = "license_file"
 
@@ -117,11 +118,21 @@ async def ingest_file(
     그 스냅샷이 되돌린 것(`rolled_back`, T-114)이면 `reapply`일 때만 새 스냅샷으로 다시 적재하고,
     아니면 `LicenseFileError`로 멈춘다(되돌린 파일을 모르고 다시 적용하지 않게).
     """
-    if license_type not in LICENSE_TYPES:
+    if license_type not in registry().active_codes():
         raise LicenseFileError(f"알 수 없는 인허가 종류: {license_type}")
     info = inspect_file(path)
 
     async with engine.begin() as conn:
+        synced = (
+            await conn.execute(
+                text("SELECT active FROM license_kind WHERE code = :code"), {"code": license_type}
+            )
+        ).scalar_one_or_none()
+        if synced is not True:
+            raise LicenseFileError(
+                f"DB 업종 등록표(license_kind)에 {license_type}이(가) 없거나 꺼져 있어요. "
+                "등록표를 고쳤다면 먼저 python -m jobs.sync_license_kinds를 실행해요 (T-130)."
+            )
         existing = (
             await conn.execute(
                 text(

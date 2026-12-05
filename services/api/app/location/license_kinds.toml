@@ -1,0 +1,46 @@
+# 업종(인허가 종류) 등록표 — ADR-033, T-130, docs/03 D1
+#
+# 가게내비가 다루는 인허가 종류의 정본이다. 코드에 종류 이름을 따로 적지 않고 여기서 읽는다
+# (`app/location/kinds.py`). DB의 `license_kind`(docs/04 §2)는 이 파일을 옮긴 사본이다.
+#
+# - 종류를 더할 때: [[kind]]를 더하고 `python -m jobs.sync_license_kinds`로 DB에 옮긴다.
+#   새 종류는 원천 파일 형식을 실측하고(T-131) 사용자가 확인한 뒤에만 더한다.
+#   웹에서 찾은 데이터셋 번호를 확인 없이 넣지 않는다(CLAUDE.md).
+# - 종류를 뺄 때: 데이터(스냅샷·기록)가 가리키지 않는 종류만 뺄 수 있다(동기화 잡이 막는다).
+#   데이터를 남긴 채 적재만 멈추려면 active = false.
+# - base_rate_group: 기준율 통계 그룹. 사전 등록한 그룹(`kinds.REGISTERED_BASE_RATE_GROUPS`)에만
+#   넣는다(docs/10 §7.2, ADR-033). 키를 빼면 기준율에 넣지 않는다.
+# - no_fixed_place_categories: 고정된 자리가 없는 업태(원천 업태구분명 그대로). 자리 이력·통계에서
+#   뺀다(docs/10 §1.1).
+
+# 업종 그룹 — 화면에서 업종을 묶어 보여 줄 단위(docs/40 §13.3). 이름 문구는 T-132에서 확정한다
+[[group]]
+code = "food"
+name = "음식점·제과점"
+
+[[kind]]
+code = "general_restaurant"
+name = "일반음식점"
+dataset = "15045016"
+group = "food"
+base_rate_group = "food3"
+no_fixed_place_categories = ["푸드트럭", "이동조리"]
+active = true
+
+[[kind]]
+code = "rest_restaurant"
+name = "휴게음식점"
+dataset = "15006730"
+group = "food"
+base_rate_group = "food3"
+no_fixed_place_categories = ["푸드트럭", "이동조리"]
+active = true
+
+[[kind]]
+code = "bakery"
+name = "제과점영업"
+dataset = "15044973"
+group = "food"
+base_rate_group = "food3"
+no_fixed_place_categories = ["푸드트럭", "이동조리"]
+active = true

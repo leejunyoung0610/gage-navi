@@ -1,0 +1,220 @@
+"""업종(인허가 종류) 등록표 읽기 (ADR-033, T-130, docs/03 D1).
+
+다루는 인허가 종류의 정본은 같은 폴더의 `license_kinds.toml` 한 곳이다. 적재·정규화·통계·리포트는
+종류 이름을 코드에 따로 적지 않고 이 모듈에서 읽는다. DB의 `license_kind`(docs/04 §2)는
+`jobs.sync_license_kinds`가 옮긴 사본이고, 외래 키로 등록표에 없는 종류의 적재를 막는다.
+
+순수 계산만 한다(파일 읽기 외 I/O 없음).
+"""
+
+import re
+import tomllib
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+REGISTRY_PATH = Path(__file__).with_name("license_kinds.toml")
+
+FOOD3 = "food3"
+# 사전 등록을 마친 기준율 그룹 (docs/10 §7.2). 그룹을 더하려면 정의·판정 기준을 먼저 사전 등록하고
+# `method_version`을 올린다(ADR-033). 등록표가 여기 없는 그룹을 쓰면 읽기에서 멈춘다
+REGISTERED_BASE_RATE_GROUPS = (FOOD3,)
+
+_CODE = re.compile(r"^[a-z][a-z0-9_]*$")
+_DATASET = re.compile(r"^[0-9]+$")
+_TOP_KEYS = frozenset({"group", "kind"})
+_GROUP_KEYS = frozenset({"code", "name"})
+_KIND_REQUIRED = frozenset({"code", "name", "dataset", "group", "active"})
+_KIND_OPTIONAL = frozenset({"base_rate_group", "no_fixed_place_categories"})
+
+
+class RegistryError(ValueError):
+    """등록표 파일이 규칙에 맞지 않거나, 등록표에 없는 종류를 찾았다."""
+
+
+class StatsScopeError(RuntimeError):
+    """사전 등록한 기준율 그룹 밖의 종류로 이력·통계를 계산하려 했다 (ADR-033)."""
+
+
+@dataclass(frozen=True)
+class KindGroup:
+    code: str
+    name: str
+
+
+@dataclass(frozen=True)
+class LicenseKind:
+    code: str
+    name: str  # 원천 개방서비스 이름
+    dataset: str  # 공공데이터포털 데이터셋 번호
+    group: str
+    base_rate_group: str | None
+    no_fixed_place_categories: frozenset[str]
+    active: bool
+
+
+@dataclass(frozen=True)
+class Registry:
+    groups: tuple[KindGroup, ...]
+    kinds: tuple[LicenseKind, ...]
+
+    def codes(self) -> tuple[str, ...]:
+        """등록표 순서 그대로의 모든 종류 코드."""
+        return tuple(kind.code for kind in self.kinds)
+
+    def active_codes(self) -> tuple[str, ...]:
+        """적재할 수 있는 종류 코드 (`active = true`)."""
+        return tuple(kind.code for kind in self.kinds if kind.active)
+
+    def get(self, code: str) -> LicenseKind:
+        for kind in self.kinds:
+            if kind.code == code:
+                return kind
+        raise RegistryError(f"등록표에 없는 인허가 종류예요: {code}")
+
+    def label(self, code: str) -> str:
+        """화면·리포트에 쓰는 종류 이름 (원천 개방서비스 이름)."""
+        return self.get(code).name
+
+    def members(self, base_rate_group: str) -> tuple[str, ...]:
+        """기준율 그룹에 속한 종류 코드 (등록표 순서)."""
+        return tuple(kind.code for kind in self.kinds if kind.base_rate_group == base_rate_group)
+
+    def no_fixed_place(self) -> dict[str, frozenset[str]]:
+        """종류 코드 → 고정된 자리가 없는 업태 (docs/10 §1.1)."""
+        return {kind.code: kind.no_fixed_place_categories for kind in self.kinds}
+
+
+def _require_str(value: object, where: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise RegistryError(f"{where}: 비어 있지 않은 글자여야 해요")
+    return value
+
+
+def _check_keys(entry: Mapping[str, Any], allowed: frozenset[str], where: str) -> None:
+    unknown = sorted(set(entry) - allowed)
+    if unknown:
+        raise RegistryError(f"{where}: 모르는 키 {', '.join(unknown)}")
+
+
+def _parse_group(entry: object, index: int) -> KindGroup:
+    where = f"group[{index}]"
+    if not isinstance(entry, dict):
+        raise RegistryError(f"{where}: 표여야 해요")
+    _check_keys(entry, _GROUP_KEYS, where)
+    missing = sorted(_GROUP_KEYS - set(entry))
+    if missing:
+        raise RegistryError(f"{where}: 빠진 키 {', '.join(missing)}")
+    code = _require_str(entry["code"], f"{where}.code")
+    if not _CODE.match(code):
+        raise RegistryError(f"{where}.code: 영문 소문자·숫자·밑줄만 써요 ({code})")
+    return KindGroup(code=code, name=_require_str(entry["name"], f"{where}.name"))
+
+
+def _parse_kind(entry: object, index: int, groups: frozenset[str]) -> LicenseKind:
+    where = f"kind[{index}]"
+    if not isinstance(entry, dict):
+        raise RegistryError(f"{where}: 표여야 해요")
+    _check_keys(entry, _KIND_REQUIRED | _KIND_OPTIONAL, where)
+    missing = sorted(_KIND_REQUIRED - set(entry))
+    if missing:
+        raise RegistryError(f"{where}: 빠진 키 {', '.join(missing)}")
+
+    code = _require_str(entry["code"], f"{where}.code")
+    if not _CODE.match(code):
+        raise RegistryError(f"{where}.code: 영문 소문자·숫자·밑줄만 써요 ({code})")
+    dataset = _require_str(entry["dataset"], f"{where}.dataset")
+    if not _DATASET.match(dataset):
+        raise RegistryError(f"{where}.dataset: 공공데이터포털 데이터셋 번호(숫자)여야 해요")
+    group = _require_str(entry["group"], f"{where}.group")
+    if group not in groups:
+        raise RegistryError(f"{where}.group: [[group]]에 없는 그룹이에요 ({group})")
+    active = entry["active"]
+    if not isinstance(active, bool):
+        raise RegistryError(f"{where}.active: true 또는 false여야 해요")
+
+    base_rate_group: str | None = None
+    if "base_rate_group" in entry:
+        base_rate_group = _require_str(entry["base_rate_group"], f"{where}.base_rate_group")
+        if base_rate_group not in REGISTERED_BASE_RATE_GROUPS:
+            raise RegistryError(
+                f"{where}.base_rate_group: 사전 등록하지 않은 기준율 그룹이에요 ({base_rate_group})"
+            )
+
+    categories = entry.get("no_fixed_place_categories", [])
+    if not isinstance(categories, list) or not all(
+        isinstance(item, str) and item.strip() for item in categories
+    ):
+        raise RegistryError(f"{where}.no_fixed_place_categories: 글자 목록이어야 해요")
+
+    return LicenseKind(
+        code=code,
+        name=_require_str(entry["name"], f"{where}.name"),
+        dataset=dataset,
+        group=group,
+        base_rate_group=base_rate_group,
+        no_fixed_place_categories=frozenset(categories),
+        active=active,
+    )
+
+
+def _unique(codes: Iterable[str], what: str) -> None:
+    seen: set[str] = set()
+    for code in codes:
+        if code in seen:
+            raise RegistryError(f"{what} 코드가 두 번 나와요: {code}")
+        seen.add(code)
+
+
+def parse_registry(text: str) -> Registry:
+    """등록표 TOML 글자 → `Registry`. 규칙에 맞지 않으면 `RegistryError`."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise RegistryError(f"TOML 형식 오류: {exc}") from exc
+    _check_keys(data, _TOP_KEYS, "등록표")
+
+    raw_groups = data.get("group", [])
+    raw_kinds = data.get("kind", [])
+    if not isinstance(raw_groups, list) or not raw_groups:
+        raise RegistryError("등록표: [[group]]이 하나 이상 있어야 해요")
+    if not isinstance(raw_kinds, list) or not raw_kinds:
+        raise RegistryError("등록표: [[kind]]가 하나 이상 있어야 해요")
+
+    groups = tuple(_parse_group(entry, index) for index, entry in enumerate(raw_groups))
+    _unique((group.code for group in groups), "그룹")
+    group_codes = frozenset(group.code for group in groups)
+    kinds = tuple(_parse_kind(entry, index, group_codes) for index, entry in enumerate(raw_kinds))
+    _unique((kind.code for kind in kinds), "종류")
+    return Registry(groups=groups, kinds=kinds)
+
+
+def load_registry(path: Path = REGISTRY_PATH) -> Registry:
+    return parse_registry(path.read_text(encoding="utf-8"))
+
+
+@cache
+def registry() -> Registry:
+    """저장소 등록표 (프로세스마다 한 번 읽는다)."""
+    return load_registry()
+
+
+def ensure_stats_scope(codes: Iterable[str], reg: Registry | None = None) -> None:
+    """이력·통계 계산에 들어갈 종류가 모두 사전 등록한 기준율 그룹(`food3`)인지 확인한다.
+
+    층 이력(과거 폐업 횟수·층 규모)과 폐업 처리 급증일은 `license_record` 전체로 계산하므로,
+    그룹 밖 종류가 들어오면 사전 등록한 기준율·판정이 말없이 바뀐다. T-111에서 표시용 이력과 통계용
+    기록을 나누기 전까지는 멈춘다(ADR-033 — "정하기 전에는 기준율 카드 값이 바뀌지 않는다").
+    """
+    current = reg if reg is not None else registry()
+    groups = {kind.code: kind.base_rate_group for kind in current.kinds}
+    # 등록표에 없는 종류(등록표를 고치고 동기화 전)도 그룹 밖으로 본다
+    outside = sorted({code for code in codes if groups.get(code) != FOOD3})
+    if outside:
+        raise StatsScopeError(
+            "기준율 그룹(food3) 밖 종류가 데이터에 있어요: "
+            f"{', '.join(outside)}. 표시용 이력과 통계용 기록을 나누기 전에는(T-111) 이력·통계를 "
+            "다시 계산하지 않아요 (ADR-033)."
+        )

@@ -110,6 +110,22 @@ def test_scope_exclusions() -> None:
     assert (stat.pnu_failed, stat.pnu_failures) == (1, {"regex_mismatch": 1})
 
 
+def test_no_fixed_place_rules_are_per_kind() -> None:
+    """고정된 자리가 없는 업태는 종류마다 등록표에서 읽는다(T-130). 규칙은 가상 예시다."""
+    rows = [
+        row(1, 업태구분명="푸드트럭"),
+        row(2, 업태구분명="한식"),
+        row(3, 업태구분명="푸드트럭", **{LICENSE_TYPE: "bakery"}),
+        row(4, 업태구분명="한식", **{LICENSE_TYPE: "bakery"}),
+    ]
+    rules = {"general_restaurant": frozenset({"푸드트럭"}), "bakery": frozenset({"한식"})}
+    result = normalize(frame(rows), INDEX, no_fixed_place=rules)
+    flagged = result.records[result.records["no_fixed_place"]]
+    assert sorted(flagged["mgmt_no"].str[-1]) == ["1", "4"]
+    assert result.stats["general_restaurant"].no_fixed_place == 1
+    assert result.stats["bakery"].no_fixed_place == 1
+
+
 def test_status_dates_and_checks() -> None:
     rows = [
         row(1, 영업상태명="폐업", 폐업일자="2015-03-04"),

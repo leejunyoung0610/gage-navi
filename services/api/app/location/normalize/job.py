@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.address.pnu import LegalDongIndex
 from app.location.ingest.license_file import parse_source_time
+from app.location.kinds import StatsScopeError, ensure_stats_scope
 from app.location.normalize.records import (
     LICENSE_TYPE,
     PARSE_VERSION,
@@ -206,6 +207,12 @@ async def run_normalize(engine: AsyncEngine, *, unchanged: tuple[str, ...] = ())
                 "적재된 스냅샷이 없습니다. jobs.ingest_licenses를 먼저 실행하세요."
             )
         check_mixed({str(row.license_type): str(row.status) for row in rows}, declared)
+        # 폐업 처리 급증일은 전 종류를 합쳐 세므로(docs/10 §5) 그룹 밖 종류가 섞이면 식품 기록의
+        # 표시가 바뀐다. T-111에서 범위를 나누기 전까지 멈춘다 (ADR-033, T-130)
+        try:
+            ensure_stats_scope(license_type for _, license_type in snapshots)
+        except StatsScopeError as exc:
+            raise NormalizeError(str(exc)) from exc
         dongs = [
             (str(code), str(full_name), bool(abolished))
             for code, full_name, abolished in await conn.execute(

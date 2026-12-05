@@ -44,6 +44,18 @@ def fetch_all(url: str, sql: str) -> list[Any]:
     return asyncio.run(run())
 
 
+def execute(url: str, sql: str) -> None:
+    async def run() -> None:
+        engine = create_async_engine(url, poolclass=NullPool)
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(text(sql))
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
+
+
 def test_file_is_loaded_into_snapshot_and_raw(migrated_db_url: str, tmp_path: Path) -> None:
     result = ingest(migrated_db_url, "general_restaurant", write_csv(tmp_path / "a.csv"))
 
@@ -128,6 +140,23 @@ def test_duplicate_mgmt_no_loads_nothing(migrated_db_url: str, tmp_path: Path) -
 def test_unknown_license_type_is_rejected(migrated_db_url: str, tmp_path: Path) -> None:
     with pytest.raises(LicenseFileError, match="인허가 종류"):
         ingest(migrated_db_url, "hotel", write_csv(tmp_path / "e.csv"))
+
+
+def test_kind_missing_from_db_registry_is_rejected_with_a_hint(
+    migrated_db_url: str, tmp_path: Path
+) -> None:
+    """저장소 등록표에는 있지만 DB 사본(license_kind)에서 꺼져 있으면 동기화부터 하라고 알린다.
+
+    T-130. 멈출 때 스냅샷을 남기지 않는다.
+    """
+    before = fetch_all(migrated_db_url, "SELECT count(*) AS n FROM data_snapshot")[0].n
+    execute(migrated_db_url, "UPDATE license_kind SET active = false WHERE code = 'bakery'")
+    try:
+        with pytest.raises(LicenseFileError, match="jobs.sync_license_kinds"):
+            ingest(migrated_db_url, "bakery", write_csv(tmp_path / "f.csv"))
+    finally:
+        execute(migrated_db_url, "UPDATE license_kind SET active = true WHERE code = 'bakery'")
+    assert fetch_all(migrated_db_url, "SELECT count(*) AS n FROM data_snapshot")[0].n == before
 
 
 def test_seoul_general_restaurant_file_loads_539589_rows(migrated_db_url: str) -> None:
