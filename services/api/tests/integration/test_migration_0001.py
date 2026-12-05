@@ -1,4 +1,8 @@
-"""마이그레이션 0001_location: 왕복, CHECK 제약 (docs/04 §2)."""
+"""마이그레이션 0001_location: 왕복, CHECK 제약 (docs/04 §2).
+
+`license_type`은 0011(T-130)부터 CHECK가 아니라 `license_kind` 외래 키로 막는다
+(test_migration_0011).
+"""
 
 import asyncio
 from collections.abc import Callable
@@ -163,9 +167,7 @@ def test_valid_insert_succeeds(migrated_db_url: str, template: str) -> None:
     ("template", "overrides"),
     [
         ("snapshot", {"source": "manual"}),
-        ("snapshot", {"license_type": "pub"}),
         ("snapshot", {"status": "done"}),
-        ("record", {"license_type": "pub"}),
         ("record", {"status": "unknown"}),
         ("record", {"floor_source": "'guess'"}),
         ("record", {"opened_on": "DATE '2021-01-02'"}),  # closed_on < opened_on
