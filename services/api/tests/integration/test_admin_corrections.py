@@ -391,7 +391,13 @@ def test_suppress_hides_record_and_rebuilds_parcel(
     assert after["summary"]["has_concurrent"] is False and after["summary"]["max_concurrent"] == 1
     assert after["base_rate"] is None or after["base_rate"]["floor_scale"] == "single"
     place = client.get(f"/api/v1/places/{P1}").json()["data"]
-    assert {"floor": "1", "record_count": 2, "open_now_count": 1} in place["floors"]
+    assert {
+        "floor": "1",
+        "record_count": 2,
+        "open_now_count": 1,
+        "open_now_license_types": ["general_restaurant"],  # 남은 영업 중 R1 (T-133)
+        "last_closed_on": "2014-06-30",
+    } in place["floors"]
     rows = fetch(
         seeded,
         f"SELECT status, resolution_note, resolved_at IS NOT NULL, revalidated_at IS NOT NULL "

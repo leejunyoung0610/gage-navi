@@ -7,7 +7,12 @@ import re
 
 import pytest
 
-from app.location.kind_out import KindGroupOut, LicenseKindOut, license_kinds_out
+from app.location.kind_out import (
+    KindGroupOut,
+    LicenseKindOut,
+    license_kinds_out,
+    registry_ordered,
+)
 from app.location.kinds import (
     FOOD3,
     REGISTRY_PATH,
@@ -253,6 +258,18 @@ def test_license_kinds_out_leaves_out_unregistered_kinds() -> None:
     kinds, missing = license_kinds_out(["pub", "virtual_shop", "bar", "pub"], parse_registry(VALID))
     assert [kind.code for kind in kinds] == ["virtual_shop"]
     assert missing == ["bar", "pub"]
+
+
+def test_registry_ordered_keeps_unregistered_codes_after_registered_ones() -> None:
+    """층 목록의 영업 중 업종 코드(T-133).
+
+    한 번씩 등록표 순서, 등록표에 없는 코드는 그 뒤에 코드 순.
+    """
+    parsed = parse_registry(VALID)
+    codes = ["pub", "virtual_shop", "bar", "virtual_food", "pub", "virtual_shop"]
+    assert registry_ordered(codes, parsed) == ["virtual_food", "virtual_shop", "bar", "pub"]
+    assert registry_ordered([], parsed) == []
+    assert registry_ordered(["bakery", "general_restaurant"]) == ["general_restaurant", "bakery"]
 
 
 def test_license_kinds_out_defaults_to_repository_registry() -> None:

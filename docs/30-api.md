@@ -115,8 +115,10 @@
   "jibun_label": "서울특별시 광진구 화양동 47-1",
   "road_addr": "서울특별시 광진구 ○○로 12",
   "location": {"lat": 37.54, "lng": 127.07},
-  "floors": [{"floor": "B1", "record_count": 3, "open_now_count": 1},
-             {"floor": "1",  "record_count": 7, "open_now_count": 1}],
+  "floors": [{"floor": "B1", "record_count": 3, "open_now_count": 1,
+              "open_now_license_types": ["rest_restaurant"], "last_closed_on": "2019-08-30"},
+             {"floor": "1",  "record_count": 7, "open_now_count": 0,
+              "open_now_license_types": [], "last_closed_on": "2023-02-28"}],
   "records_without_floor": 4,
   "history_without_floor": [{
     "record_id": 880, "name": "○○식당", "license_type": "general_restaurant", "biz_category": "한식",
@@ -124,12 +126,17 @@
     "ho_list": [], "bulk_closure": false, "bulk_closure_detail": null
   }],
   "license_kinds": [{"code": "general_restaurant", "name": "일반음식점", "label": "일반음식점",
+                     "group": {"code": "food", "name": "음식점·제과점"}},
+                    {"code": "rest_restaurant", "name": "휴게음식점", "label": "휴게음식점",
                      "group": {"code": "food", "name": "음식점·제과점"}}]
 }, "meta": {"request_id": "01J…", "data_as_of": "2026-11-01"}}
 ```
 - 오류: PNU가 19자리 숫자가 아니면 422 `VALIDATION_ERROR`(`details.fields.pnu`), `parcel`에 없으면 404 `NO_HISTORY`, DB 실패 503
 - `jibun_label`·`road_addr`·`location`은 `parcel`(docs/10 §7.1 빌드). `location`은 좌표가 없으면 `null`
 - `floors`: `parcel.floors` 순서(B2, B1, 1, 2, …, RF)의 층마다 `floor_summary`의 `record_count`·`open_now_count`
+  - (T-133, 2026-12-06 — 건물 단면 docs/40 §13.2) 층 한 줄에 쓰는 값 두 개를 더한다. 둘 다 그 층의 **이력에 보이는 기록 `H`**(층 이력 `history`와 같은 집합 — 숨김·고정 자리 없음 제외)에서 **요청 때 센다**. 테이블은 바꾸지 않는다(docs/04 그대로 — 필지당 `license_record (pnu, floor)` 인덱스 조회 한 번)
+  - `open_now_license_types`: 그 층에서 `status = 'open'`인 기록의 업종 코드, 종류마다 한 번, 등록표 순서(등록표에 없는 코드는 그 뒤에 코드 문자열 순). 영업 중 기록이 없으면 `[]`. `open_now_count`와 같은 기록을 본다 — 신고 지연 의심(`stale_suspect`)을 빼지 않는다(docs/10 §7.1). 이름은 `license_kinds`에서 찾는다
+  - `last_closed_on`: 그 층에서 `status = 'closed'`이고 폐업일이 있는 기록의 가장 늦은 `closed_on`. 없으면 `null`. 폐업 처리 몰린 날의 폐업도 그대로 센다 — 층 이력 `history`의 `closed_on`과 같은 값이고, 구분은 층 페이지의 배지가 한다(docs/40 §13.2 결정)
 - `meta.data_as_of`: 이력 기준일 = `validated` 스냅샷의 `source_updated_max` 중 가장 이른 날짜(Asia/Seoul) — `jobs.build_history`의 기본 기준일과 같다. 진행 일수 `tenure_days`도 이 날짜로 센다
 - `records_without_floor`: 층 정보가 없어 층 이력에 포함되지 않은 기록 수
 - `history_without_floor`: 그 기록들의 목록(T-018에서 결정, 2026-10-13). `opened_on` 오름차순, 항목은 층 이력의 `history`와 같되 `stale_suspect`는 없다(층키가 있어야 판정한다). 숨김 기록(`record_suppression`)과 `no_fixed_place` 기록은 뺀다. 기준율(`base_rate`)·`notices`는 주지 않는다. `len(history_without_floor) = records_without_floor`
@@ -145,6 +152,7 @@
   - (T-132, 2026-12-06) 업종 정보는 응답에 한 번(`license_kinds`)이라 기록 크기는 그대로다. 가상 API(`tests/e2e/mock-api.mjs`) 2,370건 층 페이지 HTML(로컬 프로덕션 빌드, fetch 캐시 비우고 잼): T-132 전 압축 전 901,569바이트·gzip 71,129바이트 → 응답에 한 번 901,745바이트·gzip 71,203바이트. 처음 구현(기록마다 `license_kind`)은 1,313,949바이트·gzip 73,731바이트였다
 
 - **`license_kinds`** (T-132, ADR-033 — 업종 이름·그룹은 서버 값으로 화면에 보낸다): 이 응답의 기록(`history_without_floor`)에 나오는 업종(인허가 종류)을 **응답에 한 번** 준다. 층 이력 응답에도 같은 필드가 있다(그 응답의 `history` 기준)
+  - (T-133) 필지 응답은 층 목록의 영업 중 업종(`floors[].open_now_license_types`)도 함께 넣는다 — 기록 목록과 층 목록에 나오는 종류의 합집합
   - 기록에는 종류 코드 `license_type`만 있다. 화면은 `license_kinds`로 코드 → 항목을 찾아 이름을 쓴다(웹에 업종 상수를 두지 않는다 — `apps/web/tests/unit/license-kinds.test.ts`)
   - 항목 `{code, name, label, group: {code, name}}`: `code` = 종류 코드, `name` = 원천 개방서비스 이름(`일반음식점`, `제과점영업`), `label` = 화면 이름 — 등록표 키 `label`, 없으면 `name`과 같다(지금 `label`을 따로 둔 종류는 `bakery` "제과점"뿐 — T-132 전 타임라인 문구 그대로), `group` = 업종 그룹(docs/40 §13.3)
   - 순서는 등록표 순서, 같은 종류는 한 번만. 기록이 없으면 `[]`
