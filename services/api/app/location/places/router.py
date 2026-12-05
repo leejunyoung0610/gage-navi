@@ -1,7 +1,7 @@
 """GET /api/v1/places/{pnu}, GET /api/v1/places/{pnu}/floors/{floor} (docs/30 §2).
 
 응답에 전화번호 등 개인 연락처 필드를 넣지 않는다(정규화 테이블에도 없다).
-기록의 업종 이름·그룹(`license_kind`)은 저장소 등록표에서 만든다(T-132, ADR-033).
+업종 이름·그룹은 응답에 한 번(`license_kinds`) 저장소 등록표에서 만든다(T-132, ADR-033).
 """
 
 import logging
@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from app.core.errors import ApiError, ErrorCode, ErrorResponse
 from app.core.ratelimit import limit_lookup
 from app.core.request_id import current_request_id
-from app.location.kind_out import LicenseKindOut, license_kind_out
+from app.location.kind_out import LicenseKindOut, license_kinds_out
 from app.location.places import build
 from app.location.places.build import FloorScale, HiddenReason, RateRow, Record
 from app.location.places.queries import ModelCardRef, PlaceReader, reader_session
@@ -48,8 +48,7 @@ class BulkClosureDetail(BaseModel):
 class PlaceRecord(BaseModel):
     record_id: int
     name: str
-    license_type: str  # 호환용. 화면은 `license_kind`를 쓴다 (T-132)
-    license_kind: LicenseKindOut | None  # 등록표에 없는 종류면 null (docs/30 §2)
+    license_type: str  # 업종 코드. 이름·그룹은 응답의 `license_kinds` (T-132)
     biz_category: str | None
     opened_on: date | None
     closed_on: date | None
@@ -83,6 +82,7 @@ class PlaceData(BaseModel):
     floors: list[FloorCountItem]
     records_without_floor: int
     history_without_floor: list[PlaceRecord]
+    license_kinds: list[LicenseKindOut]  # 이 응답의 기록에 나오는 업종, 등록표 순서 (T-132)
 
 
 class Meta(BaseModel):
@@ -145,6 +145,7 @@ class FloorData(BaseModel):
     summary: FloorSummary
     history: list[FloorRecord]
     ho_groups: list[HoGroup]
+    license_kinds: list[LicenseKindOut]  # 이 층 이력에 나오는 업종, 등록표 순서 (T-132)
     base_rate: BaseRate | None  # 기준율 모형 카드가 아직 없으면 null
     notices: list[str]
     data_as_of: date
@@ -169,32 +170,28 @@ def _unavailable(where: str, exc: Exception) -> ApiError:
     return ApiError(ErrorCode.SERVICE_UNAVAILABLE, UNAVAILABLE_MESSAGE)
 
 
-Kinds = dict[str, LicenseKindOut | None]
+def _kinds(records: Iterable[Record]) -> list[LicenseKindOut]:
+    """응답 `license_kinds`: 기록에 나오는 업종, 등록표 순서로 한 번씩 (docs/30 §2, T-132).
 
-
-def _kinds(records: Iterable[Record]) -> Kinds:
-    """기록에 나온 종류 코드 → 응답 `license_kind` (docs/30 §2, T-132).
-
-    등록표에 없는 종류는 None이다(이름을 지어내지 않는다, ADR-003). 오류로 만들지 않고 그 요청에서
-    찾지 못한 코드만 한 줄 남긴다 — DB를 새 등록표로 동기화했는데 이 프로세스는 옛 등록표인
-    배포 사이에 생길 수 있다.
+    등록표에 없는 종류는 넣지 않는다(이름을 지어내지 않는다, ADR-003). 오류로 만들지 않고 그
+    요청에서 찾지 못한 코드만 한 줄 남긴다 — DB를 새 등록표로 동기화했는데 이 프로세스는 옛
+    등록표인 배포 사이에 생길 수 있다.
     """
-    kinds: Kinds = {code: license_kind_out(code) for code in {r.license_type for r in records}}
-    missing = sorted(code for code, kind in kinds.items() if kind is None)
+    kinds, missing = license_kinds_out(record.license_type for record in records)
     if missing:
         logger.warning("places: license kind not in registry (%s)", ", ".join(missing))
     return kinds
 
 
-def _place_record(record: Record, as_of: date, kinds: Kinds) -> PlaceRecord:
-    return PlaceRecord(**_record_fields(record, as_of, kinds))
+def _place_record(record: Record, as_of: date) -> PlaceRecord:
+    return PlaceRecord(**_record_fields(record, as_of))
 
 
-def _floor_record(record: Record, as_of: date, kinds: Kinds) -> FloorRecord:
-    return FloorRecord(**_record_fields(record, as_of, kinds), stale_suspect=record.stale_suspect)
+def _floor_record(record: Record, as_of: date) -> FloorRecord:
+    return FloorRecord(**_record_fields(record, as_of), stale_suspect=record.stale_suspect)
 
 
-def _record_fields(record: Record, as_of: date, kinds: Kinds) -> dict[str, object]:
+def _record_fields(record: Record, as_of: date) -> dict[str, object]:
     detail = None
     if record.bulk_closure and record.surge_count is not None:
         detail = BulkClosureDetail(
@@ -204,7 +201,6 @@ def _record_fields(record: Record, as_of: date, kinds: Kinds) -> dict[str, objec
         "record_id": record.record_id,
         "name": record.name,
         "license_type": record.license_type,
-        "license_kind": kinds[record.license_type],
         "biz_category": record.biz_category,
         "opened_on": record.opened_on,
         "closed_on": record.closed_on,
@@ -308,7 +304,6 @@ async def get_place(pnu: str, response: Response) -> PlaceResponse:
         for f in parcel.floors
         if f in counts
     ]
-    kinds = _kinds(floorless)
     response.headers["Cache-Control"] = CACHE_CONTROL
     return PlaceResponse(
         data=PlaceData(
@@ -318,7 +313,8 @@ async def get_place(pnu: str, response: Response) -> PlaceResponse:
             location=location,
             floors=floors,
             records_without_floor=len(floorless),
-            history_without_floor=[_place_record(r, as_of, kinds) for r in floorless],
+            history_without_floor=[_place_record(r, as_of) for r in floorless],
+            license_kinds=_kinds(floorless),
         ),
         meta=Meta(request_id=current_request_id(), data_as_of=as_of),
     )
@@ -357,7 +353,6 @@ async def get_floor(pnu: str, floor: str, response: Response) -> FloorResponse:
         raise
     except Exception as exc:
         raise _unavailable("floor lookup", exc) from None
-    kinds = _kinds(history)
     response.headers["Cache-Control"] = CACHE_CONTROL
     return FloorResponse(
         data=FloorData(
@@ -372,8 +367,9 @@ async def get_floor(pnu: str, floor: str, response: Response) -> FloorResponse:
                 has_concurrent=summary.has_concurrent,
                 max_concurrent=summary.max_concurrent,
             ),
-            history=[_floor_record(r, as_of, kinds) for r in history],
+            history=[_floor_record(r, as_of) for r in history],
             ho_groups=[HoGroup(ho=ho, record_ids=ids) for ho, ids in build.ho_groups(history)],
+            license_kinds=_kinds(history),
             base_rate=base_rate,
             notices=build.notices(summary.has_concurrent, history, pre_2005_floorless),
             data_as_of=as_of,

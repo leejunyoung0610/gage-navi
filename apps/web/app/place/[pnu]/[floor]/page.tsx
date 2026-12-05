@@ -92,6 +92,7 @@ export default async function FloorPage({ params }: { params: Params }) {
           </h2>
           <FloorTimeline
             history={recent}
+            licenseKinds={data.license_kinds}
             initialCount={FLOOR_INITIAL_COUNT}
             hoGroups={data.ho_groups}
             dataAsOf={dataAsOf}

@@ -9,8 +9,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { FloorChronicle } from "@/components/FloorChronicle";
 import { recentFirst, type TimelineRecord } from "@/lib/timeline";
 
-import { registryKind } from "./license-kinds";
-
 afterEach(cleanup);
 
 const AS_OF = "2026-11-01"; // 가상 예시
@@ -20,7 +18,6 @@ const rec = (overrides: Partial<TimelineRecord>): TimelineRecord => ({
   record_id: nextId++,
   name: "가상가게",
   license_type: "general_restaurant",
-  license_kind: registryKind("general_restaurant"),
   biz_category: null,
   opened_on: "2010-01-01",
   closed_on: "2012-01-01",
