@@ -893,6 +893,8 @@ export interface components {
             history: components["schemas"]["FloorRecord"][];
             /** Ho Groups */
             ho_groups: components["schemas"]["HoGroup"][];
+            /** License Kinds */
+            license_kinds: components["schemas"]["LicenseKindOut"][];
             base_rate: components["schemas"]["BaseRate"] | null;
             /** Notices */
             notices: string[];
@@ -910,7 +912,6 @@ export interface components {
             name: string;
             /** License Type */
             license_type: string;
-            license_kind: components["schemas"]["LicenseKindOut"] | null;
             /** Biz Category */
             biz_category: string | null;
             /** Opened On */
@@ -1020,7 +1021,7 @@ export interface components {
         };
         /**
          * LicenseKindOut
-         * @description 기록의 업종. `name` = 원천 개방서비스 이름, `label` = 화면 이름(없으면 `name`).
+         * @description 업종 하나. `name` = 원천 개방서비스 이름, `label` = 화면 이름(없으면 `name`).
          */
         LicenseKindOut: {
             /** Code */
@@ -1225,6 +1226,8 @@ export interface components {
             records_without_floor: number;
             /** History Without Floor */
             history_without_floor: components["schemas"]["PlaceRecord"][];
+            /** License Kinds */
+            license_kinds: components["schemas"]["LicenseKindOut"][];
         };
         /** PlaceRecord */
         PlaceRecord: {
@@ -1234,7 +1237,6 @@ export interface components {
             name: string;
             /** License Type */
             license_type: string;
-            license_kind: components["schemas"]["LicenseKindOut"] | null;
             /** Biz Category */
             biz_category: string | null;
             /** Opened On */

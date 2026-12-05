@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CorrectionButton, CorrectionProvider } from "@/components/CorrectionSheet";
 import { FloorTimeline, type TimelineRecord } from "@/components/FloorTimeline";
 
-import { registryKind } from "./license-kinds";
+import { kindsFor } from "./license-kinds";
 
 const API = "http://api.example.test"; // 가상 예시
 const PNU = "1121510700100470001"; // 가상 예시
@@ -17,7 +17,6 @@ const RECORD: TimelineRecord = {
   record_id: 1032,
   name: "가상분식",
   license_type: "general_restaurant",
-  license_kind: registryKind("general_restaurant"),
   biz_category: "분식",
   opened_on: "2011-03-02",
   closed_on: "2013-08-30",
@@ -60,7 +59,12 @@ afterEach(() => {
 function renderFloor(floor: string | null = "1") {
   return render(
     <CorrectionProvider pnu={PNU} floor={floor} records={HISTORY} dataAsOf="2026-11-01">
-      <FloorTimeline history={HISTORY} dataAsOf="2026-11-01" label="층 이력" />
+      <FloorTimeline
+        history={HISTORY}
+        licenseKinds={kindsFor(HISTORY.map((r) => r.license_type))}
+        dataAsOf="2026-11-01"
+        label="층 이력"
+      />
       <CorrectionButton />
     </CorrectionProvider>,
   );
