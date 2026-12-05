@@ -125,6 +125,7 @@ HWP / HWPX / PDF. 변환 방식은 docs/20 §10.2, T-051S 스파이크로 확정
 | 작업 | 주기 | 명령 |
 |---|---|---|
 | 인허가 전체 적재 + 정규화 | 월 1회, 🧑 포털에서 세 파일을 내려받은 뒤 (ADR-025) | `jobs.ingest_licenses --mode full --type … --file data/raw/<다운로드일>/…` (세 번) → `jobs.normalize_licenses` → `jobs.flag_stale_suspects` |
+| 업종 등록표 동기화 (T-130) | 등록표(`app/location/license_kinds.toml`)를 고친 배포 뒤, 그 종류를 적재하기 전 한 번 | `jobs.sync_license_kinds` — 멱등. 데이터가 가리키는 종류를 등록표에서 빼면 아무것도 바꾸지 않고 종료 코드 1(적재만 멈추려면 `active = false`). 식품 3종은 마이그레이션 0011이 넣어 두므로 지금은 돌리지 않아도 된다 |
 | 층 이력·과거 폐업 횟수 재계산 | 인허가 적재·정규화·미갱신 표시 후 | `jobs.build_history` |
 | 기준율 통계·모형 카드 | 이력 재계산 후 | `jobs.compute_base_rates` |
 | 자료 품질·갱신 전후 기록 (T-114) | 기준율 뒤 | `jobs.record_data_quality`, `jobs.refresh_summary snapshot/compare` — 순서·확인 항목은 `docs/runbooks/monthly-refresh.md` |

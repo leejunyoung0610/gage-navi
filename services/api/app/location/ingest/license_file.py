@@ -17,7 +17,8 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-LICENSE_TYPES = ("general_restaurant", "rest_restaurant", "bakery")
+from app.location.kinds import Registry, StatsScopeError, ensure_stats_scope, registry
+
 ROLLED_BACK = "rolled_back"  # docs/04 data_snapshot.status (T-114)
 SOURCE_FILE = "license_file"
 
@@ -109,19 +110,43 @@ def parse_source_time(value: str) -> datetime | None:
 
 
 async def ingest_file(
-    engine: AsyncEngine, license_type: str, path: Path, *, reapply: bool = False
+    engine: AsyncEngine,
+    license_type: str,
+    path: Path,
+    *,
+    reapply: bool = False,
+    kinds: Registry | None = None,
 ) -> IngestResult:
     """파일 하나를 `data_snapshot` 1행 + `license_raw` N행으로 적재한다 (한 트랜잭션).
 
     같은 내용의 파일(`file_sha256`)이 이미 적재돼 있으면 그 스냅샷을 돌려주고 끝낸다.
     그 스냅샷이 되돌린 것(`rolled_back`, T-114)이면 `reapply`일 때만 새 스냅샷으로 다시 적재하고,
     아니면 `LicenseFileError`로 멈춘다(되돌린 파일을 모르고 다시 적용하지 않게).
+    `kinds`: 업종 등록표(테스트용). 없으면 저장소 등록표.
     """
-    if license_type not in LICENSE_TYPES:
+    current = registry() if kinds is None else kinds
+    if license_type not in current.active_codes():
         raise LicenseFileError(f"알 수 없는 인허가 종류: {license_type}")
+    # 기준율 그룹 밖 종류의 스냅샷이 생기면 정규화가 매달 멈추므로(T-130 가드) 입구에서 막는다.
+    # T-111에서 표시용 이력과 통계용 기록을 나눌 때 푼다 (ADR-033)
+    try:
+        ensure_stats_scope([license_type], current)
+    except StatsScopeError as exc:
+        raise LicenseFileError(str(exc)) from exc
     info = inspect_file(path)
 
     async with engine.begin() as conn:
+        synced = (
+            await conn.execute(
+                text("SELECT active FROM license_kind WHERE code = :code"), {"code": license_type}
+            )
+        ).scalar_one_or_none()
+        if synced is not True:
+            raise LicenseFileError(
+                f"DB 업종 등록표(license_kind)에 {license_type}이(가) 없거나 꺼져 있어요. "
+                "등록표를 고쳤다면 먼저 동기화를 실행해요: python -m jobs.sync_license_kinds "
+                "(운영 VM: deploy/job.sh sync_license_kinds, T-130)."
+            )
         existing = (
             await conn.execute(
                 text(

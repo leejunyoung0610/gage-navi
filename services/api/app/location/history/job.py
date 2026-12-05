@@ -23,6 +23,7 @@ from app.location.history.build import (
     build_record_prior,
     visible,
 )
+from app.location.kinds import StatsScopeError, ensure_stats_scope
 
 
 class HistoryBuildError(RuntimeError):
@@ -61,6 +62,8 @@ LEFT JOIN record_suppression s ON s.record_id = r.id
 WHERE r.pnu IS NOT NULL
 """
 _RECORDS_OF_PARCEL = _RECORDS + "  AND r.pnu = :pnu\n"
+# 기록에 있는 인허가 종류 (기준율 그룹 밖 종류가 섞였는지 확인 — ADR-033, T-130)
+_KINDS = "SELECT DISTINCT license_type FROM license_record"
 # 전체 빌드와 필지 재계산이 동시에 같은 행을 지우고 쓰지 않게 한다 (트랜잭션 끝에 풀린다)
 _LOCK = "SELECT pg_advisory_xact_lock(hashtext('build_history'))"
 # 현재 스냅샷의 기준일 (docs/10 §7.1) — app/core/snapshot.py
@@ -119,6 +122,10 @@ async def build_history(engine: AsyncEngine, as_of: date | None = None) -> Histo
     """세 테이블을 다시 만든다. `as_of`를 주지 않으면 스냅샷의 데이터 기준일을 쓴다."""
     async with engine.begin() as conn:
         await conn.execute(text(_LOCK))
+        try:
+            ensure_stats_scope(str(kind) for (kind,) in await conn.execute(text(_KINDS)))
+        except StatsScopeError as exc:
+            raise HistoryBuildError(str(exc)) from exc
         if as_of is None:
             as_of = await default_as_of(conn)
         records = pd.DataFrame((await conn.execute(text(_RECORDS))).all(), columns=list(_COLUMNS))

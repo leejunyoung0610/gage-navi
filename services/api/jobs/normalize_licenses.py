@@ -14,7 +14,7 @@ import sys
 import time
 
 from app.core.db import get_engine
-from app.location.ingest.license_file import LICENSE_TYPES
+from app.location.kinds import registry
 from app.location.normalize.job import NormalizeError, NormalizeResult, run_normalize
 
 
@@ -61,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
         "--unchanged",
         action="append",
         default=[],
-        choices=LICENSE_TYPES,
+        choices=registry().codes(),
         help="포털이 이번 달 갱신하지 않아 같은 파일인 종류 (T-114, 런북 2단계). 되풀이 가능",
     )
     args = parser.parse_args(argv)

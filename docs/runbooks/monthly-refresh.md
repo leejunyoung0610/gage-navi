@@ -30,6 +30,7 @@ deploy/job.sh ingest_licenses --mode full --type bakery --file /repo/data/raw/<�
 deploy/job.sh normalize_licenses
 ```
 
+- **업종 등록표를 고친 배포 뒤 처음 갱신할 때만**: 적재 전에 `deploy/job.sh sync_license_kinds`를 한 번 돌린다(T-130, docs/03 §5). 출력 JSON의 `inserted`·`updated`·`deleted`가 등록표에서 고친 종류와 같은지 본다. 적재가 "DB 업종 등록표(license_kind)에 …이(가) 없거나 꺼져 있어요"로 멈추면 이 단계를 빠뜨린 것이다
 - 적재: 세 줄 모두 `"skipped": false`와 새 `snapshot_id`. 새 스냅샷 번호 세 개를 적어 둔다 — 되돌릴 때 쓴다
 - **바뀌지 않은 파일**: 같은 해시 파일이면 적재가 새로 하지 않고 예전 스냅샷을 돌려준다. 출력에 `"unchanged_file": true`와 "바뀌지 않은 파일이에요: 이미 적재된 스냅샷 #N(validated)과 내용이 같아…" 한 줄이 나온다. 먼저 새 달 파일을 받은 게 맞는지(폴더·파일 날짜) 본다
 - **세 파일이 모두 새로 적재됐을 때만 정규화로 넘어간다**(아래 `--unchanged` 예외). 하나라도 적재하지 않았거나 `skipped: true`면 정규화를 돌리지 않는다 — 정규화는 종류별 최신 스냅샷을 고르므로, 빠진 종류는 앞 달 스냅샷이 그대로 골라져 **종류마다 다른 달이 섞이고** 화면 기준일(세 종류 중 가장 이른 값)도 앞 달로 나온다

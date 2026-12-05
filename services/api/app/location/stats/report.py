@@ -3,6 +3,7 @@
 from decimal import Decimal
 
 from app.location.history.build import SCALES
+from app.location.kinds import registry
 from app.location.stats.base_rate import MIN_DISPLAY_N
 from app.location.stats.card import (
     LICENSE_TYPES,
@@ -38,11 +39,6 @@ VALUE_LABELS = {
 
 
 SCALE_LABELS = {"single": "단독(1)", "small": "소형 복수(2~9)", "large": "대형(10+)"}
-LICENSE_LABELS = {
-    "general_restaurant": "일반음식점",
-    "rest_restaurant": "휴게음식점",
-    "bakery": "제과점영업",
-}
 # 판정이 깨진 규모의 화면 문구 (docs/40 §4.4)
 HIDDEN_MESSAGE = (
     "이 정도 규모의 층에서는 과거 폐업 횟수와 폐업률의 관계가 검증 기준을 통과하지 못했어요"
@@ -243,7 +239,7 @@ def _reference_lines(card: ModelCardPayload) -> list[str]:
         lines += ["", "## 참고: 인허가 종류별 (판정에 넣지 않는다)", ""]
         lines += [line.format(name="인허가 종류") for line in _SUBSET_HEADER]
         lines += [
-            _subset_row(LICENSE_LABELS[kind], getattr(card.sensitivity.license_type, kind))
+            _subset_row(registry().label(kind), getattr(card.sensitivity.license_type, kind))
             for kind in LICENSE_TYPES
         ]
     if card.floor_record_count is not None:

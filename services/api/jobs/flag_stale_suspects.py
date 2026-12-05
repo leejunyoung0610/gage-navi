@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.db import get_engine
 from app.location.ingest.license_file import SOURCE_TZ
+from app.location.kinds import registry
 from app.location.normalize.stale import (
     HO_OPEN_COUNT,
     SAME_AREA,
@@ -33,11 +34,6 @@ from app.location.normalize.stale import (
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_OUT = REPO_ROOT / "reports" / "stale_suspect.md"
 
-LICENSE_LABELS = {
-    "general_restaurant": "일반음식점",
-    "rest_restaurant": "휴게음식점",
-    "bakery": "제과점영업",
-}
 CROWDED_FLOOR = 10  # 한 층키에 같은 호 근거 기록이 이만큼 이상이면 "몰린 층"으로 센다
 TOP_FLOORS = 10
 
@@ -95,7 +91,7 @@ def summarize(records: pd.DataFrame, result: StaleResult) -> Summary:
             int((ho & (records["license_type"] == kind)).sum()),
             int((area & (records["license_type"] == kind)).sum()),
         )
-        for kind in LICENSE_LABELS
+        for kind in registry().codes()
     }
     per_floor = records[ho].groupby(["pnu", "floor"]).size().sort_values(ascending=False)
     crowded = per_floor[per_floor >= CROWDED_FLOOR]
@@ -217,7 +213,7 @@ def render_report(summary: Summary, measured_on: date) -> str:
         "|---|---|---|---|",
     ]
     lines += [
-        f"| {LICENSE_LABELS[kind]} | {opened:,} | {ho:,} | {area:,} |"
+        f"| {registry().label(kind)} | {opened:,} | {ho:,} | {area:,} |"
         for kind, (opened, ho, area) in summary.by_license.items()
     ]
     return "\n".join(lines) + "\n"

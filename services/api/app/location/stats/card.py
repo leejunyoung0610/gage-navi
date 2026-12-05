@@ -14,6 +14,7 @@ import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.location.history.build import METHOD_VERSION, SCALES, SINCE
+from app.location.kinds import FOOD3, registry
 from app.location.stats import w0
 from app.location.stats.base_rate import (
     BucketRate,
@@ -55,9 +56,10 @@ from app.location.stats.model import (
 from app.location.stats.region import RegionRatesOut, region_rates
 
 SEOUL = "11"
-FOOD3 = "food3"
 ALL_SCALES = "all"  # base_rate.floor_scale: 규모로 나누지 않은 값
-LICENSE_TYPES = ("general_restaurant", "rest_restaurant", "bakery")
+# 기준율 그룹 food3의 종류 (등록표 순서). `LicenseTypeOut`의 필드와 같아야 한다 — 사전 등록한
+# 민감도 분해라서 필드를 등록표에서 만들지 않고 고정해 두고, 테스트가 둘이 같은지 본다(T-130)
+LICENSE_TYPES = registry().members(FOOD3)
 _RATE = Decimal("0.0001")  # base_rate.rate와 같은 자릿수 (docs/04)
 
 Bucket = Literal["0", "1", "2", "3", "4+"]

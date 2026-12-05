@@ -12,7 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.core.snapshot import CURRENT_SNAPSHOTS_SQL
 from app.location.history.build import METHOD_VERSION
-from app.location.history.job import default_as_of
+from app.location.history.job import HistoryBuildError, default_as_of
+from app.location.kinds import StatsScopeError, ensure_stats_scope
 from app.location.stats import w0
 from app.location.stats.card import Computation, compute, compute_w0, quantize
 
@@ -160,6 +161,10 @@ async def compute_base_rates(
             records = pd.DataFrame(
                 (await conn.execute(text(_RECORDS))).all(), columns=list(_COLUMNS)
             )
+            try:
+                ensure_stats_scope(str(kind) for kind in records["license_type"].unique())
+            except StatsScopeError as exc:
+                raise HistoryBuildError(str(exc)) from exc
             labels = {str(code): str(name) for code, name, _ in await conn.execute(text(_SIGUNGU))}
             regions = [str(code) for (code,) in await conn.execute(text(REGIONS_SQL))]
             computation = compute(records, as_of, labels, regions)
