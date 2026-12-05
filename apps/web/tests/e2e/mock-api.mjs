@@ -13,7 +13,7 @@ const META = { request_id: "01JE2EMOCK0000000000000000", data_as_of: "2026-11-01
 const LONG_LABEL = "가상특별시 가상구 아주긴이름의가상동 1234-5678";
 const LONG_NAME = "VirtualExampleRestaurantWithAVeryLongNameWithoutSpaces가상가게";
 
-// 업종 (docs/30 §2 `license_kind`, T-132). 값은 등록표(services/api/app/location/license_kinds.toml)와 같게
+// 업종 (docs/30 §2 `license_kinds`, T-132). 값은 등록표(services/api/app/location/license_kinds.toml)와 같게
 const FOOD_GROUP = { code: "food", name: "음식점·제과점" };
 const KINDS = [
   { code: "general_restaurant", name: "일반음식점", label: "일반음식점", group: FOOD_GROUP },
@@ -21,11 +21,13 @@ const KINDS = [
   { code: "bakery", name: "제과점영업", label: "제과점", group: FOOD_GROUP },
 ];
 
+// 응답 license_kinds: 기록에 나오는 종류만, 등록표 순서로 한 번씩
+const kindsOf = (rows) => KINDS.filter((kind) => rows.some((r) => r.license_type === kind.code));
+
 const record = (i, extra = {}) => ({
   record_id: i,
   name: i % 5 === 0 ? LONG_NAME : `가상가게 ${i}`,
   license_type: KINDS[0].code,
-  license_kind: KINDS[0],
   biz_category: i % 3 === 0 ? null : "분식",
   opened_on: `${2000 + (i % 25)}-03-02`,
   closed_on: i % 4 === 0 ? null : `${2001 + (i % 25)}-08-30`,
@@ -79,6 +81,7 @@ const place = {
   ],
   records_without_floor: floorless.length,
   history_without_floor: floorless,
+  license_kinds: kindsOf(floorless),
 };
 
 const baseRate = (floor) =>
@@ -139,6 +142,7 @@ const floorData = (floor, rows = history) => ({
     max_concurrent: 5,
   },
   history: rows,
+  license_kinds: kindsOf(rows),
   ho_groups:
     rows !== history
       ? []
