@@ -44,6 +44,18 @@ def kind_out(kind: LicenseKind, reg: Registry) -> LicenseKindOut:
     )
 
 
+def registry_ordered(codes: Iterable[str], reg: Registry | None = None) -> list[str]:
+    """종류 코드들 → 한 번씩, 등록표 순서. 등록표에 없는 코드는 그 뒤에 코드 문자열 순.
+
+    필지 응답 층 목록의 `open_now_license_types`(docs/30 §2, T-133)가 쓴다. 등록표에 없는 코드도
+    빼지 않는다 — 기록의 `license_type`처럼 코드는 그대로 나가고 이름만 `license_kinds`에 없다.
+    """
+    current = reg if reg is not None else registry()
+    wanted = set(codes)
+    known = [code for code in current.codes() if code in wanted]
+    return known + sorted(wanted - set(known))
+
+
 def license_kinds_out(
     codes: Iterable[str], reg: Registry | None = None
 ) -> tuple[list[LicenseKindOut], list[str]]:
