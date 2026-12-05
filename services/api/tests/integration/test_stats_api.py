@@ -19,7 +19,7 @@ from sqlalchemy.pool import NullPool
 
 from app.address.search_match import MATCH, NO_RESULT, Outcome, summarize
 from app.location.stats import router as stats_router
-from app.location.stats.card import compute
+from app.location.stats.card import LICENSE_TYPES, compute
 from app.main import app
 from jobs.render_search_match import save
 from tests.unit.test_search_match import RECORD
@@ -75,6 +75,8 @@ def client(migrated_db_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Te
 def test_empty_tables_give_nulls(migrated_db_url: str, client: TestClient) -> None:
     _execute(migrated_db_url, [("TRUNCATE model_card, search_match_result", {})])
     data = client.get(URL).json()["data"]
+    # 업종 이름(T-132)은 DB가 아니라 등록표에서 만든다 — 테이블이 비어도 준다
+    assert [kind["code"] for kind in data.pop("base_rate_kinds")] == list(LICENSE_TYPES)
     assert data == {
         "method_version": None,
         "model_card": None,

@@ -213,7 +213,7 @@ def render_report(summary: Summary, measured_on: date) -> str:
         "|---|---|---|---|",
     ]
     lines += [
-        f"| {registry().label(kind)} | {opened:,} | {ho:,} | {area:,} |"
+        f"| {registry().get(kind).name} | {opened:,} | {ho:,} | {area:,} |"
         for kind, (opened, ho, area) in summary.by_license.items()
     ]
     return "\n".join(lines) + "\n"

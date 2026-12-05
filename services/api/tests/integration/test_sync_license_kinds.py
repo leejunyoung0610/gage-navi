@@ -151,6 +151,22 @@ def test_changed_values_are_updated(db_url: str) -> None:
     ]
 
 
+def test_label_only_change_leaves_the_table_alone(db_url: str) -> None:
+    """화면 이름 `label`(T-132)은 DB에 옮기지 않는다(docs/04 §2).
+
+    label만 고치면 바뀌는 행이 없다.
+    """
+    sync(db_url, parse_registry(WITH_VIRTUAL))
+    before = execute(db_url, KINDS)
+    labelled = WITH_VIRTUAL.replace(
+        'name = "가상 예시 종류"\n', 'name = "가상 예시 종류"\nlabel = "가상 예시 화면 이름"\n'
+    )
+    assert labelled != WITH_VIRTUAL
+    result = sync(db_url, parse_registry(labelled))
+    assert (result.inserted, result.updated, result.deleted) == ((), (), ())
+    assert execute(db_url, KINDS) == before
+
+
 def test_unreferenced_removed_kind_is_deleted(db_url: str) -> None:
     sync(db_url, parse_registry(WITH_VIRTUAL))
     result = sync(db_url, registry())
