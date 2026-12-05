@@ -1,4 +1,6 @@
-"""기준율 그룹(food3) 밖 종류가 데이터에 들어오면 정규화·이력·통계가 멈춘다 (T-130, ADR-033).
+"""기준율 그룹(food3) 밖 종류가 데이터에 있으면 정규화·이력·통계가 멈춘다 (T-130, ADR-033).
+
+적재 입구의 가드는 test_ingest_licenses. 여기서는 입구를 거치지 않은 데이터(직접 넣은 행)로 잰다.
 
 T-111에서 표시용 이력과 통계용 기록을 나누기 전까지, 새 종류가 사전 등록한 기준율·판정을 말없이
 바꾸지 않게 하는 가드다. 종류 `virtual_kind`·업소·관리번호는 테스트용 가상 예시다.
@@ -67,16 +69,33 @@ def count(url: str, table: str) -> int:
     return result
 
 
-def test_normalize_stops_on_a_kind_outside_food3(db_url: str) -> None:
+SNAPSHOT = (
+    "INSERT INTO data_snapshot (source, license_type, row_count, status) "
+    "VALUES ('license_file', '{kind}', 0, '{status}')"
+)
+
+
+def test_normalize_stops_when_food3_and_a_kind_outside_are_mixed(db_url: str) -> None:
     execute(
         db_url,
         VIRTUAL_KIND,
-        "INSERT INTO data_snapshot (source, license_type, row_count, status) "
-        "VALUES ('license_file', 'virtual_kind', 0, 'loaded')",
+        SNAPSHOT.format(kind="general_restaurant", status="loaded"),
+        SNAPSHOT.format(kind="virtual_kind", status="loaded"),
     )
     with pytest.raises(NormalizeError, match=r"virtual_kind.*T-111"):
         with_engine(db_url, run_normalize)
     assert count(db_url, "license_record") == 0
+
+
+@pytest.mark.parametrize("status", ["failed", "rolled_back"])
+def test_failed_or_rolled_back_snapshot_outside_food3_does_not_block(
+    db_url: str, status: str
+) -> None:
+    """정규화 대상(종류별 최신 loaded·validated)이 아닌 스냅샷은 가드에 걸리지 않는다."""
+    execute(db_url, VIRTUAL_KIND, SNAPSHOT.format(kind="virtual_kind", status=status))
+    # 가드가 아니라 "적재된 스냅샷이 없다"로 멈춘다 = 그 스냅샷은 대상에서 빠졌다
+    with pytest.raises(NormalizeError, match="적재된 스냅샷이 없습니다"):
+        with_engine(db_url, run_normalize)
 
 
 def test_history_and_stats_stop_on_a_kind_outside_food3(db_url: str) -> None:

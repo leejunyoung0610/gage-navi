@@ -22,8 +22,8 @@ FOOD3 = "food3"
 # `method_version`을 올린다(ADR-033). 등록표가 여기 없는 그룹을 쓰면 읽기에서 멈춘다
 REGISTERED_BASE_RATE_GROUPS = (FOOD3,)
 
-_CODE = re.compile(r"^[a-z][a-z0-9_]*$")
-_DATASET = re.compile(r"^[0-9]+$")
+_CODE = re.compile(r"[a-z][a-z0-9_]*")  # fullmatch로 쓴다 (`$`는 끝 줄바꿈을 받는다)
+_DATASET = re.compile(r"[0-9]+")
 _TOP_KEYS = frozenset({"group", "kind"})
 _GROUP_KEYS = frozenset({"code", "name"})
 _KIND_REQUIRED = frozenset({"code", "name", "dataset", "group", "active"})
@@ -108,7 +108,7 @@ def _parse_group(entry: object, index: int) -> KindGroup:
     if missing:
         raise RegistryError(f"{where}: 빠진 키 {', '.join(missing)}")
     code = _require_str(entry["code"], f"{where}.code")
-    if not _CODE.match(code):
+    if not _CODE.fullmatch(code):
         raise RegistryError(f"{where}.code: 영문 소문자·숫자·밑줄만 써요 ({code})")
     return KindGroup(code=code, name=_require_str(entry["name"], f"{where}.name"))
 
@@ -123,10 +123,10 @@ def _parse_kind(entry: object, index: int, groups: frozenset[str]) -> LicenseKin
         raise RegistryError(f"{where}: 빠진 키 {', '.join(missing)}")
 
     code = _require_str(entry["code"], f"{where}.code")
-    if not _CODE.match(code):
+    if not _CODE.fullmatch(code):
         raise RegistryError(f"{where}.code: 영문 소문자·숫자·밑줄만 써요 ({code})")
     dataset = _require_str(entry["dataset"], f"{where}.dataset")
-    if not _DATASET.match(dataset):
+    if not _DATASET.fullmatch(dataset):
         raise RegistryError(f"{where}.dataset: 공공데이터포털 데이터셋 번호(숫자)여야 해요")
     group = _require_str(entry["group"], f"{where}.group")
     if group not in groups:

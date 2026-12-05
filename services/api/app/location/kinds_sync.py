@@ -40,11 +40,11 @@ SET name = :name, group_code = :group_code, base_rate_group = :base_rate_group,
     dataset = :dataset, active = :active, updated_at = now()
 WHERE code = :code
 """
-# license_raw는 외래 키가 없지만(docs/04 §2) 원본 행이 남은 종류도 지우지 않는다
+# license_raw는 외래 키가 없지만 원본 행은 늘 같은 종류의 스냅샷과 함께 적재되고 스냅샷은 지우지
+# 않으므로, 스냅샷 검사가 원본 행도 지킨다(license_raw는 커서 종류만으로 훑지 않는다, docs/04 §2)
 _REFERENCED = """
 SELECT EXISTS (SELECT 1 FROM data_snapshot WHERE license_type = :code)
     OR EXISTS (SELECT 1 FROM license_record WHERE license_type = :code)
-    OR EXISTS (SELECT 1 FROM license_raw WHERE license_type = :code)
 """
 _DELETE = "DELETE FROM license_kind WHERE code = :code"
 

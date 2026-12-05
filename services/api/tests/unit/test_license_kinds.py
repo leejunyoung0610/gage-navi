@@ -18,6 +18,7 @@ from app.location.kinds import (
     registry,
 )
 from app.location.stats.card import LICENSE_TYPES, LicenseTypeOut
+from tests.license_kinds_seed import SEED_0011
 
 FOOD3_KINDS = ("general_restaurant", "rest_restaurant", "bakery")
 
@@ -52,18 +53,21 @@ def _replace(old: str, new: str, *, count: int = 1) -> str:
 # --- 저장소 등록표 -----------------------------------------------------------------------------
 
 
-def test_repository_registry_is_the_current_food3_scope() -> None:
-    """T-130은 구조만 바꾼다: 지금 등록표는 식품 3종 그대로다."""
+def test_food3_kinds_keep_their_values() -> None:
+    """T-130은 구조만 바꾼다: 식품 3종의 이름·업태 규칙·순서는 상수였던 값 그대로다.
+
+    등록표에 새 종류를 더해도(T-131·T-111) 이 테스트는 그대로 통과해야 한다.
+    """
     current = registry()
-    assert current.codes() == FOOD3_KINDS
-    assert current.active_codes() == FOOD3_KINDS
     assert current.members(FOOD3) == FOOD3_KINDS
+    assert set(FOOD3_KINDS) <= set(current.active_codes())
     assert [current.label(code) for code in FOOD3_KINDS] == [
         "일반음식점",
         "휴게음식점",
         "제과점영업",
     ]
-    assert current.no_fixed_place() == {
+    fixed = current.no_fixed_place()
+    assert {code: fixed[code] for code in FOOD3_KINDS} == {
         code: frozenset({"푸드트럭", "이동조리"}) for code in FOOD3_KINDS
     }
 
@@ -74,15 +78,14 @@ def test_card_license_types_match_the_response_model() -> None:
     assert tuple(LicenseTypeOut.model_fields) == LICENSE_TYPES
 
 
-def test_migration_seed_matches_repository_registry() -> None:
-    """0011이 넣는 3행은 등록표와 같아야 한다(동기화 전에도 같은 값)."""
+def test_migration_seed_is_fixed_and_registered() -> None:
+    """0011의 행은 고정값이고, 모두 등록표의 food3 구성원이다(동기화가 지울 일이 없다)."""
     source = (REGISTRY_PATH.parents[2] / "alembic/versions/0011_license_kind.py").read_text("utf-8")
     seeded = re.findall(
         r"\('([a-z_]+)', '([^']+)', '([a-z]+)', '([a-z0-9]+)', '([0-9]+)', true\)", source
     )
-    assert [
-        (k.code, k.name, k.group, k.base_rate_group, k.dataset) for k in registry().kinds
-    ] == seeded
+    assert seeded == SEED_0011
+    assert tuple(code for code, *_ in SEED_0011) == registry().members(FOOD3)
 
 
 # --- 검증 -------------------------------------------------------------------------------------
@@ -128,6 +131,8 @@ def test_valid_registry_parses() -> None:
         (_replace('code = "virtual_shop"', 'code = "Virtual-Shop"'), "영문 소문자"),
         (_replace('dataset = "99999998"', 'dataset = "15045016a"'), "데이터셋 번호"),
         (_replace('dataset = "99999998"', "dataset = 99999998"), "비어 있지 않은 글자"),
+        (_replace('code = "virtual_shop"', 'code = "virtual_shop\\n"'), "영문 소문자"),
+        (_replace('dataset = "99999998"', 'dataset = "99999998\\n"'), "데이터셋 번호"),
         (_replace("active = false", 'active = "false"'), "true 또는 false"),
         (_replace('group = "food"\nactive', 'group = "retail"\nactive'), "없는 그룹"),
         (_replace('["푸드트럭"]', '"푸드트럭"'), "글자 목록"),
@@ -153,6 +158,8 @@ def test_valid_registry_parses() -> None:
         "bad-code",
         "bad-dataset",
         "dataset-not-string",
+        "code-trailing-newline",
+        "dataset-trailing-newline",
         "active-not-bool",
         "unknown-group",
         "categories-not-list",

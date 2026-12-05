@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from alembic import command
-from app.location.kinds import registry
+from tests.license_kinds_seed import SEED_0011
 
 FOREIGN_KEY_VIOLATION = "23503"
 CHECK_VIOLATION = "23514"
@@ -67,7 +67,8 @@ def _sqlstate(excinfo: pytest.ExceptionInfo[IntegrityError]) -> object:
     return getattr(excinfo.value.orig, "sqlstate", None)
 
 
-def test_seeded_kinds_match_the_registry(migrated_db_url: str) -> None:
+def test_seeded_kinds_are_the_food3_rows(migrated_db_url: str) -> None:
+    """0011은 식품 3종 행을 넣는다(등록표와 같은 값 — 등록표 쪽 검사는 unit/test_license_kinds)."""
     rows = _run(
         migrated_db_url,
         [
@@ -75,10 +76,7 @@ def test_seeded_kinds_match_the_registry(migrated_db_url: str) -> None:
             "FROM license_kind ORDER BY code"
         ],
     )
-    expected = sorted(
-        (k.code, k.name, k.group, k.base_rate_group, k.dataset, k.active) for k in registry().kinds
-    )
-    assert [tuple(row) for row in rows] == expected
+    assert [tuple(row) for row in rows] == sorted((*seed, True) for seed in SEED_0011)
 
 
 @pytest.mark.parametrize("template", [SNAPSHOT, RECORD.replace("{number}", "1")])
