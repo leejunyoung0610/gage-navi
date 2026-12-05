@@ -69,19 +69,75 @@ const bigHistory = Array.from({ length: 2370 }, (_, i) => {
   };
 });
 
+// 필지 응답 license_kinds: 층 미상 기록과 층 목록의 영업 중 업종(T-133)에 나오는 종류
+const placeKindsOf = (rows, floors) =>
+  KINDS.filter(
+    (kind) =>
+      rows.some((r) => r.license_type === kind.code) ||
+      floors.some((f) => f.open_now_license_types.includes(kind.code)),
+  );
+
+// 건물 단면(T-133): 3층은 기록이 없어 "3층 기록 없음" 줄이 된다. 값은 모두 가상 예시
+const placeFloors = [
+  {
+    floor: "B1",
+    record_count: 3,
+    open_now_count: 1,
+    open_now_license_types: [KINDS[1].code],
+    last_closed_on: "2019-08-30",
+  },
+  {
+    floor: "1",
+    record_count: 30,
+    open_now_count: 8,
+    open_now_license_types: KINDS.map((kind) => kind.code),
+    last_closed_on: "2025-08-30",
+  },
+  {
+    floor: "2",
+    record_count: bigHistory.length,
+    open_now_count: 100,
+    open_now_license_types: [KINDS[0].code],
+    last_closed_on: "2026-10-10",
+  },
+  {
+    floor: "4",
+    record_count: 2,
+    open_now_count: 0,
+    open_now_license_types: [],
+    last_closed_on: "2008-08-30",
+  },
+];
+
 const place = {
   pnu: PNU,
   jibun_label: LONG_LABEL,
   road_addr: "가상특별시 가상구 아주아주긴가상도로이름로 123번길 45",
   location: null,
-  floors: [
-    { floor: "B1", record_count: 3, open_now_count: 1 },
-    { floor: "1", record_count: 30, open_now_count: 8 },
-    { floor: "2", record_count: bigHistory.length, open_now_count: 100 },
-  ],
+  floors: placeFloors,
   records_without_floor: floorless.length,
   history_without_floor: floorless,
-  license_kinds: kindsOf(floorless),
+  license_kinds: placeKindsOf(floorless, placeFloors),
+};
+
+// 층이 많은 건물(T-133 — 지상 27층 + 지하 3층 = 30층이라 기록이 있는 층만 그린다). 가상 예시
+export const TALL_PNU = "1121510700100470002";
+const tallFloors = ["B3", "B1", "1", "2", "3", "15", "27", "RF"].map((floor, i) => ({
+  floor,
+  record_count: 2 + i,
+  open_now_count: i % 3 === 0 ? 1 : 0,
+  open_now_license_types: i % 3 === 0 ? [KINDS[i % KINDS.length].code] : [],
+  last_closed_on: i % 2 === 0 ? `${2010 + i}-05-31` : null,
+}));
+const tallPlace = {
+  pnu: TALL_PNU,
+  jibun_label: "가상특별시 가상구 가상동 900",
+  road_addr: "가상특별시 가상구 가상타워로 1",
+  location: null,
+  floors: tallFloors,
+  records_without_floor: 0,
+  history_without_floor: [],
+  license_kinds: placeKindsOf([], tallFloors),
 };
 
 const baseRate = (floor) =>
@@ -571,6 +627,17 @@ createServer((req, res) => {
   if (floorMatch && floorMatch[1] === PNU && ["B1", "1"].includes(floorMatch[2])) {
     return send(res, 200, { data: floorData(floorMatch[2]), meta: META });
   }
+  if (floorMatch && floorMatch[1] === PNU && floorMatch[2] === "4") {
+    return send(res, 200, { data: floorData("4", history.slice(0, 2)), meta: META });
+  }
+  if (
+    floorMatch &&
+    floorMatch[1] === TALL_PNU &&
+    tallFloors.some((f) => f.floor === floorMatch[2])
+  ) {
+    const data = { ...floorData(floorMatch[2], history.slice(0, 3)), pnu: TALL_PNU };
+    return send(res, 200, { data, meta: META });
+  }
   if (floorMatch && floorMatch[1] === PNU && floorMatch[2] === "2") {
     return send(res, 200, { data: floorData("2", bigHistory), meta: META });
   }
@@ -578,6 +645,9 @@ createServer((req, res) => {
     return send(res, 200, { data: { ...floorData("1"), pnu: EXAMPLE_PNU }, meta: META });
   }
   if (path === `/api/v1/places/${PNU}`) return send(res, 200, { data: place, meta: META });
+  if (path === `/api/v1/places/${TALL_PNU}`) {
+    return send(res, 200, { data: tallPlace, meta: META });
+  }
   return send(res, 404, {
     error: {
       code: "NO_HISTORY",
