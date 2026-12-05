@@ -29,6 +29,18 @@ _FLOOR_COUNTS = """
 SELECT floor, record_count, open_now_count FROM floor_summary WHERE pnu = :pnu
 """
 
+# 층 한 줄 값 (T-133, docs/30 §2 `floors`): 이력에 보이는 기록 `H`에서 층마다 영업 중 업종 코드와
+# 가장 늦은 폐업일. `floor_summary.open_now_count`와 같은 기록(`status = 'open'`)을 본다
+_FLOOR_LINES = """
+SELECT r.floor,
+       coalesce(array_agg(DISTINCT r.license_type) FILTER (WHERE r.status = 'open'), '{}'),
+       max(r.closed_on) FILTER (WHERE r.status = 'closed')
+FROM license_record r
+WHERE r.pnu = :pnu AND r.floor IS NOT NULL AND NOT r.no_fixed_place
+  AND NOT EXISTS (SELECT 1 FROM record_suppression x WHERE x.record_id = r.id)
+GROUP BY r.floor
+"""
+
 _FLOOR_SUMMARY = """
 SELECT record_count, records_since_2005, open_now_count, median_closed_tenure_days,
        has_concurrent, max_concurrent
@@ -97,6 +109,15 @@ class FloorCount:
 
 
 @dataclass(frozen=True)
+class FloorLine:
+    """필지 응답 층 한 줄에 더하는 값 (T-133). 업종 코드 순서는 라우터가 등록표 순서로 맞춘다."""
+
+    floor: str
+    open_license_types: tuple[str, ...]
+    last_closed_on: date | None
+
+
+@dataclass(frozen=True)
 class FloorSummaryRow:
     record_count: int
     records_since_2005: int
@@ -132,6 +153,10 @@ class PlaceReader:
     async def floor_counts(self, pnu: str) -> dict[str, FloorCount]:
         rows = await self._conn.execute(text(_FLOOR_COUNTS), {"pnu": pnu})
         return {str(r[0]): FloorCount(str(r[0]), int(r[1]), int(r[2])) for r in rows}
+
+    async def floor_lines(self, pnu: str) -> dict[str, FloorLine]:
+        rows = await self._conn.execute(text(_FLOOR_LINES), {"pnu": pnu})
+        return {str(r[0]): FloorLine(str(r[0]), tuple(r[1]), r[2]) for r in rows}
 
     async def floor_summary(self, pnu: str, floor: str) -> FloorSummaryRow | None:
         params = {"pnu": pnu, "floor": floor}
