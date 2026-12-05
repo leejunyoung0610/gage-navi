@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from app.location.kind_out import KindGroupOut, LicenseKindOut, license_kind_out
+from app.location.kind_out import KindGroupOut, LicenseKindOut, license_kinds_out
 from app.location.kinds import (
     FOOD3,
     REGISTRY_PATH,
@@ -222,35 +222,50 @@ def test_stats_scope_stops_outside_food3(codes: list[str]) -> None:
         ensure_stats_scope(codes, parse_registry(VALID))
 
 
-# --- 응답 모양 (docs/30 §2 `license_kind`, T-132) -----------------------------------------------
+# --- 응답 모양 (docs/30 §2 `license_kinds`, T-132) ----------------------------------------------
 
 
-def test_license_kind_out_uses_registry_values() -> None:
+def test_license_kinds_out_uses_registry_values_and_order() -> None:
     parsed = parse_registry(VALID)
     group = KindGroupOut(code="food", name="가상 예시 묶음")
-    assert license_kind_out("virtual_food", parsed) == LicenseKindOut(
-        code="virtual_food", name="가상 예시 음식점", label="가상 예시 식당", group=group
+    # 기록 순서·중복과 상관없이 등록표 순서로 한 번씩
+    kinds, missing = license_kinds_out(
+        ["virtual_shop", "virtual_food", "virtual_shop", "virtual_food"], parsed
     )
-    # label이 없는 종류는 화면 이름 = 원천 이름
-    assert license_kind_out("virtual_shop", parsed) == LicenseKindOut(
-        code="virtual_shop", name="가상 예시 상점", label="가상 예시 상점", group=group
-    )
+    assert kinds == [
+        LicenseKindOut(
+            code="virtual_food", name="가상 예시 음식점", label="가상 예시 식당", group=group
+        ),
+        # label이 없는 종류는 화면 이름 = 원천 이름
+        LicenseKindOut(
+            code="virtual_shop", name="가상 예시 상점", label="가상 예시 상점", group=group
+        ),
+    ]
+    assert missing == []
+    assert license_kinds_out([], parsed) == ([], [])
 
 
-def test_license_kind_out_is_none_for_unregistered_kind() -> None:
-    """등록표에 없는 종류는 이름을 지어내지 않고 None (ADR-003, docs/30 §2)."""
-    assert license_kind_out("pub", parse_registry(VALID)) is None
+def test_license_kinds_out_leaves_out_unregistered_kinds() -> None:
+    """등록표에 없는 종류는 이름을 지어내지 않고 목록에서 뺀다(ADR-003).
+
+    빠진 코드는 따로 돌려준다(경고 로그용).
+    """
+    kinds, missing = license_kinds_out(["pub", "virtual_shop", "bar", "pub"], parse_registry(VALID))
+    assert [kind.code for kind in kinds] == ["virtual_shop"]
+    assert missing == ["bar", "pub"]
 
 
-def test_license_kind_out_defaults_to_repository_registry() -> None:
-    out = license_kind_out("bakery")
-    assert out is not None
-    assert out.model_dump() == {
-        "code": "bakery",
-        "name": "제과점영업",
-        "label": "제과점",
-        "group": {"code": "food", "name": registry().group("food").name},
-    }
+def test_license_kinds_out_defaults_to_repository_registry() -> None:
+    kinds, missing = license_kinds_out(["bakery"])
+    assert missing == []
+    assert [kind.model_dump() for kind in kinds] == [
+        {
+            "code": "bakery",
+            "name": "제과점영업",
+            "label": "제과점",
+            "group": {"code": "food", "name": registry().group("food").name},
+        }
+    ]
 
 
 def test_license_kind_out_rejects_unknown_fields() -> None:

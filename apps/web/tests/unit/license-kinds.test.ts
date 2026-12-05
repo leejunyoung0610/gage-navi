@@ -1,7 +1,7 @@
 /**
  * 웹에 업종 상수를 두지 않는다 (T-132 수용 기준, ADR-033).
  *
- * 업종 이름·그룹은 서버 값(docs/30 §2 `license_kind`, `base_rate_kinds`)으로만 그린다. 웹 소스
+ * 업종 이름·그룹은 서버 값(docs/30 §2 `license_kinds`, `base_rate_kinds`)으로만 그린다. 웹 소스
  * (`app/`·`components/`·`lib/`)에 등록표의 종류 코드가 글자로 나오면 실패한다 — 코드로 이름을 정하는
  * 상수표나 `license_type.general_restaurant` 같은 접근이 생기지 않게. 종류 목록은 등록표에서 읽으므로
  * 등록표에 종류를 더하면(T-111) 검사도 따라 넓어진다.

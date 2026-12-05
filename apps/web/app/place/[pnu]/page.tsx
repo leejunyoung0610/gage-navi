@@ -78,6 +78,7 @@ export default async function PlacePage({ params }: { params: Params }) {
             </p>
             <FloorTimeline
               history={data.history_without_floor}
+              licenseKinds={data.license_kinds}
               dataAsOf={dataAsOf}
               label="층을 알 수 없는 기록"
             />

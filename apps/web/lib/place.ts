@@ -16,6 +16,7 @@ export type BaseRate = components["schemas"]["BaseRate"];
 export type HoGroup = components["schemas"]["HoGroup"];
 export type CorrectionIn = components["schemas"]["CorrectionIn"];
 export type RelatedParcel = components["schemas"]["RelatedParcel"];
+export type LicenseKind = components["schemas"]["LicenseKindOut"];
 type HealthResponse = components["schemas"]["HealthResponse"];
 
 /** ISR 주기 1일 (docs/40 §2). 라우트의 `revalidate`와 같은 값 */
