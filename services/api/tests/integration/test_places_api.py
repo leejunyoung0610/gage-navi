@@ -6,6 +6,7 @@ API가 테이블을 어떻게 읽고 고르는지만 본다. 빌드 자체는 te
 
 import asyncio
 import json
+import logging
 import re
 from collections.abc import Iterator
 from typing import Any
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.core.ratelimit import lookup_limiter
+from app.location.kinds import registry
 from app.location.places import queries
 from app.main import app
 
@@ -233,6 +235,12 @@ def test_place_lists_floors_and_floorless_history(api: TestClient) -> None:
         "record_id": 51,
         "name": "가상업소 E1",
         "license_type": "general_restaurant",
+        "license_kind": {
+            "code": "general_restaurant",
+            "name": "일반음식점",
+            "label": "일반음식점",
+            "group": {"code": "food", "name": registry().group("food").name},
+        },
         "biz_category": "한식",
         "opened_on": "1998-05-11",
         "closed_on": "2003-02-28",
@@ -246,6 +254,48 @@ def test_place_lists_floors_and_floorless_history(api: TestClient) -> None:
     assert floorless[1]["tenure_days"] == 3932  # 영업 중: 기준일 2026-10-07까지
     assert floorless[1]["bulk_closure_detail"] is None
     assert "stale_suspect" not in floorless[0]
+
+
+def test_floor_records_carry_registry_kind_label(api: TestClient, migrated_db_url: str) -> None:
+    """기록의 업종 이름은 등록표 값이다(T-132).
+
+    제과점영업은 화면 이름 "제과점"(T-132 전 웹 문구).
+    """
+    _run(migrated_db_url, ["UPDATE license_record SET license_type = 'bakery' WHERE id = 12"])
+    history = floor(api, "1")["history"]
+    kinds = {r["record_id"]: (r["license_type"], r["license_kind"]) for r in history}
+    assert kinds[11][1]["label"] == "일반음식점"
+    code, kind = kinds[12]
+    assert code == "bakery"
+    assert (kind["code"], kind["name"], kind["label"]) == ("bakery", "제과점영업", "제과점")
+    assert kind["group"]["code"] == "food"
+
+
+def test_kind_missing_from_registry_is_null_not_an_error(
+    api: TestClient, migrated_db_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """DB에는 있지만 API 프로세스의 등록표에는 없는 종류(배포 사이): 이름을 지어내지 않고 null.
+
+    응답은 200 그대로이고, 찾지 못한 코드만 경고 로그에 남는다(docs/30 §2 `license_kind`).
+    `virtual_unlisted`는 가상 예시 종류다.
+    """
+    _run(
+        migrated_db_url,
+        [
+            "INSERT INTO license_kind (code, name, group_code) "
+            "VALUES ('virtual_unlisted', '가상 예시 종류', 'virtual')",
+            "UPDATE license_record SET license_type = 'virtual_unlisted' WHERE id IN (13, 52)",
+        ],
+    )
+    with caplog.at_level(logging.WARNING, logger="app.location.places.router"):
+        floorless = place(api)["data"]["history_without_floor"]
+        history = floor(api, "1")["history"]
+    unlisted = [r for r in floorless + history if r["license_type"] == "virtual_unlisted"]
+    assert [r["record_id"] for r in unlisted] == [52, 13]
+    assert all(r["license_kind"] is None for r in unlisted)
+    assert all(r["license_kind"] is not None for r in floorless + history if r not in unlisted)
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert warnings == ["places: license kind not in registry (virtual_unlisted)"] * 2
 
 
 def test_parcel_without_any_floor_is_normal(api: TestClient) -> None:

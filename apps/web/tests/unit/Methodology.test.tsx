@@ -16,6 +16,8 @@ import type {
   SettingResult,
 } from "@/lib/methodology";
 
+import { registryKinds } from "./license-kinds";
+
 afterEach(cleanup);
 
 const BUCKETS = ["0", "1", "2", "3", "4+"] as const;
@@ -194,12 +196,27 @@ const MATCH: SearchMatch = {
   ],
 };
 
+// 기준율 그룹(food3)의 업종 — 서버가 등록표에서 만드는 값과 같다 (docs/30 `base_rate_kinds`, T-132)
+const BASE_RATE_KINDS = registryKinds().filter(
+  (kind) => kind.code in CARD.sensitivity!.license_type,
+);
+
 const DATA: ModelCardData = {
   method_version: "2031.1.1",
   model_card: CARD,
+  base_rate_kinds: BASE_RATE_KINDS,
   search_match: MATCH,
   coverage: null,
 };
+
+const KIND_TABLE = "참고: 인허가 종류별 (판정에 쓰지 않아요)";
+
+function rowCells(table: HTMLElement): string[][] {
+  return within(table)
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => Array.from((row as HTMLTableRowElement).cells, (cell) => cell.textContent ?? ""));
+}
 
 function section(name: string): HTMLElement {
   return screen.getByRole("region", { name });
@@ -272,6 +289,38 @@ describe("방법론 페이지 (docs/40 §4.9)", () => {
     }
   });
 
+  it("인허가 종류별 표: 행 순서·이름은 응답 base_rate_kinds의 name, 지금 문구 그대로 (T-132)", () => {
+    render(<Methodology data={DATA} />);
+    const rows = rowCells(screen.getByRole("table", { name: KIND_TABLE }));
+    expect(rows.map(([name]) => name)).toEqual(["일반음식점", "휴게음식점", "제과점영업"]);
+    // 값은 이름과 같은 종류의 결과다 (가상 응답: 일반 90,001 · 휴게 30,002 · 제과점 3,003)
+    expect(rows.map((cells) => cells[1])).toEqual(["90,001", "30,002", "3,003"]);
+    expect(rows.map((cells) => cells[4])).toEqual([
+      "1.088 (1.078~1.098)",
+      "1.199 (1.189~1.209)",
+      "1.011 (1.001~1.021)",
+    ]);
+  });
+
+  it("인허가 종류별 표는 응답이 준 순서대로 그리고, 결과가 없는 종류는 행을 그리지 않아요", () => {
+    const [general, rest, bakery] = BASE_RATE_KINDS;
+    const unlisted = { ...general!, code: "virtual_unlisted", name: "가상 예시 종류" };
+    render(<Methodology data={{ ...DATA, base_rate_kinds: [bakery!, unlisted, rest!] }} />);
+    const rows = rowCells(screen.getByRole("table", { name: KIND_TABLE }));
+    expect(rows.map(([name, n]) => [name, n])).toEqual([
+      ["제과점영업", "3,003"],
+      ["휴게음식점", "30,002"],
+    ]);
+  });
+
+  it("업종 이름이 없는 예전 응답(캐시)이면 종류별 표만 빠지고 페이지가 열려요", () => {
+    const old = { ...DATA } as Partial<ModelCardData>;
+    delete old.base_rate_kinds;
+    render(<Methodology data={old as ModelCardData} />);
+    expect(screen.queryByRole("table", { name: KIND_TABLE })).toBeNull();
+    expect(section("설정을 하나씩 바꿔 본 결과").textContent).toContain("60,006");
+  });
+
   it("한계·출처·갱신 주기의 숫자도 응답에서 만들어요", () => {
     render(<Methodology data={DATA} />);
     expect(section("한계").textContent).toContain("대상 20,000건 중 75.0%가 과거 폐업 4회 이상");
@@ -301,7 +350,13 @@ describe("방법론 페이지 (docs/40 §4.9)", () => {
   it("아직 계산하지 않았으면 그렇게 말하고 정의·한계는 보여줘요", () => {
     render(
       <Methodology
-        data={{ method_version: null, model_card: null, search_match: null, coverage: null }}
+        data={{
+          method_version: null,
+          model_card: null,
+          base_rate_kinds: BASE_RATE_KINDS,
+          search_match: null,
+          coverage: null,
+        }}
       />,
     );
     expect(section("주소 검색으로 필지를 찾는 정확도").textContent).toContain(

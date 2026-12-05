@@ -8,12 +8,6 @@ import { INITIAL_COUNT, recordPeriod, STATUS_BADGES, type TimelineRecord } from 
 
 export type { TimelineRecord } from "@/lib/timeline";
 
-const LICENSE_LABELS: Record<string, string> = {
-  general_restaurant: "일반음식점",
-  rest_restaurant: "휴게음식점",
-  bakery: "제과점",
-};
-
 const TEXT = {
   bulk: "폐업 처리 몰린 날",
   stale: "같은 호수에 새 신고",
@@ -63,7 +57,8 @@ function Item({
   dataAsOf: string;
 }) {
   const { text, length } = recordPeriod(record, dataAsOf);
-  const category = record.biz_category ?? LICENSE_LABELS[record.license_type] ?? null;
+  // 업태가 없으면 업종 화면 이름(서버 값, docs/40 §4.4-5 · T-132). 등록표에 없는 종류(null)면 비운다
+  const category = record.biz_category ?? record.license_kind?.label ?? null;
   const statusBadge = STATUS_BADGES[record.status];
   const bulk = bulkNote(record);
   return (
