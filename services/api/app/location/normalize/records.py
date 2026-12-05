@@ -4,6 +4,7 @@
 """
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -14,6 +15,7 @@ import pandas as pd
 
 from app.address.pnu import SIDO, LegalDongIndex, parse_jibun
 from app.location.ingest.license_file import JIBUN_ADDR, MGMT_NO, ROAD_ADDR, SOURCE_UPDATED_AT
+from app.location.kinds import registry
 from app.location.normalize.bulk_closure import (
     CLOSED_ON,
     COUNT,
@@ -58,8 +60,7 @@ SNAPSHOT_ID = "snapshot_id"
 
 # docs/03 D1 영업상태 매핑. 표에 없는 값은 DV5 실패
 STATUS_MAP = {"영업/정상": "open", "폐업": "closed", "휴업": "suspended"}
-# docs/10 §1.1 고정된 자리가 없는 업태
-NO_FIXED_PLACE_CATEGORIES = frozenset({"푸드트럭", "이동조리"})
+# docs/10 §1.1 고정된 자리가 없는 업태는 종류마다 등록표(`license_kinds.toml`)에 둔다 (T-130)
 
 FLOOR_RATIO_FROM = date(2005, 1, 1)  # DV7: 2005년 이후 개업
 # DV8 서울 경계 상자 (docs/50 §2). 2026-10 세 파일의 변환 좌표 실측 범위(위도 37.4304~37.6921,
@@ -193,8 +194,27 @@ def _sigungu_label(frame: pd.DataFrame) -> "pd.Series[str]":
     return counts.drop_duplicates(JURISDICTION).set_index(JURISDICTION)["name"]
 
 
-def normalize(raw: pd.DataFrame, index: LegalDongIndex) -> Normalized:
-    """`raw`: `SOURCE_COLUMNS` + `license_type` + `snapshot_id`, 값은 모두 원문 문자열."""
+def _no_fixed_place(
+    kind: "pd.Series[str]", category: "pd.Series[str]", rules: Mapping[str, frozenset[str]]
+) -> "pd.Series[bool]":
+    """종류별 등록표 업태에 맞는 기록. 등록표에 업태가 없는 종류는 모두 거짓."""
+    flags = pd.Series(False, index=category.index)
+    for code, categories in rules.items():
+        if categories:
+            flags |= (kind == code) & category.isin(categories)
+    return flags
+
+
+def normalize(
+    raw: pd.DataFrame,
+    index: LegalDongIndex,
+    no_fixed_place: Mapping[str, frozenset[str]] | None = None,
+) -> Normalized:
+    """`raw`: `SOURCE_COLUMNS` + `license_type` + `snapshot_id`, 값은 모두 원문 문자열.
+
+    `no_fixed_place`: 종류 → 고정된 자리가 없는 업태. 없으면 등록표 값(docs/10 §1.1).
+    """
+    fixed_rules = registry().no_fixed_place() if no_fixed_place is None else no_fixed_place
     stats = {str(kind): TypeStats() for kind in raw[LICENSE_TYPE].unique()}
     raw = raw.reset_index(drop=True)
     for license_type, stat in stats.items():
@@ -291,7 +311,7 @@ def normalize(raw: pd.DataFrame, index: LegalDongIndex) -> Normalized:
             "ho_list": hos,
             "geom_ewkt": geom,
             "bulk_closure": False,
-            "no_fixed_place": category.isin(NO_FIXED_PLACE_CATEGORIES),
+            "no_fixed_place": _no_fixed_place(kind, category, fixed_rules),
             "source_updated_at": frame[SOURCE_UPDATED_AT].str.strip(),
             "last_snapshot_id": frame[SNAPSHOT_ID],
         }

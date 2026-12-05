@@ -1,6 +1,6 @@
 # 04. 데이터 모델 (PostgreSQL 16 + PostGIS)
 
-> 마이그레이션은 Alembic으로만. §2 = `0001_location`(T-003) + `0003_normalize`(T-016: `license_record.no_fixed_place`, `closure_surge_day`) + `0004_stale_area`(T-017: `license_record.stale_area_match`) + `0005_prior_ex_surge`(T-018: `record_prior.prior_closures_floor_ex_surge`) + `0006_floor_scale`(T-019b: `floor_summary.max_concurrent`, `record_prior.max_concurrent_at_open`, `base_rate.floor_scale`), §3 = `0002_rules`(T-005). `0007_admin_auth`(T-023)는 §2 `correction_request.revalidated_at`과 §3 `admin_user` 잠금 컬럼·`admin_session`을 더한다. `0009_measure`(T-104)는 §2 `measure_daily_count`를 더한다. `0010_snapshot_rolled_back`(T-114)은 §2 `data_snapshot.status`에 `rolled_back`을 더한다. 아래 DDL은 기준 명세이며, 구현 시 이름·타입·제약을 그대로 따른다. 변경은 이 문서를 먼저 고친다.
+> 마이그레이션은 Alembic으로만. §2 = `0001_location`(T-003) + `0003_normalize`(T-016: `license_record.no_fixed_place`, `closure_surge_day`) + `0004_stale_area`(T-017: `license_record.stale_area_match`) + `0005_prior_ex_surge`(T-018: `record_prior.prior_closures_floor_ex_surge`) + `0006_floor_scale`(T-019b: `floor_summary.max_concurrent`, `record_prior.max_concurrent_at_open`, `base_rate.floor_scale`), §3 = `0002_rules`(T-005). `0007_admin_auth`(T-023)는 §2 `correction_request.revalidated_at`과 §3 `admin_user` 잠금 컬럼·`admin_session`을 더한다. `0009_measure`(T-104)는 §2 `measure_daily_count`를 더한다. `0010_snapshot_rolled_back`(T-114)은 §2 `data_snapshot.status`에 `rolled_back`을 더한다. `0011_license_kind`(T-130, ADR-033)는 §2 `license_kind`를 더하고 `data_snapshot`·`license_record`의 `license_type` CHECK를 `license_kind(code)` 외래 키로 바꾼다. 아래 DDL은 기준 명세이며, 구현 시 이름·타입·제약을 그대로 따른다. 변경은 이 문서를 먼저 고친다.
 
 ## 1. 공통 규칙
 
@@ -15,11 +15,25 @@
 ```sql
 CREATE EXTENSION IF NOT EXISTS postgis;
 
+-- 업종(인허가 종류) 등록표 사본 (T-130, ADR-033. 마이그레이션 0011_license_kind)
+-- 정본은 저장소 `services/api/app/location/license_kinds.toml`. `jobs.sync_license_kinds`가 이 테이블로 옮긴다
+--   (멱등. 데이터가 가리키는 종류를 등록표에서 빼면 아무것도 바꾸지 않고 실패한다).
+-- 종류를 더할 때 마이그레이션이 필요 없도록 CHECK 목록 대신 외래 키로 묶는다. 0011은 식품 3종 행을 함께 넣는다.
+CREATE TABLE license_kind (
+  code            TEXT PRIMARY KEY CHECK (code ~ '^[a-z][a-z0-9_]*$'),
+  name            TEXT NOT NULL,            -- 원천 표기 그대로 ('일반음식점', '제과점영업')
+  group_code      TEXT NOT NULL,            -- 화면 묶음 ('food')
+  base_rate_group TEXT,                     -- 기준율 묶음 ('food3'). NULL = 기준율 계산에 넣지 않음
+  dataset         TEXT,                     -- 공공데이터포털 데이터셋 번호
+  active          BOOLEAN NOT NULL DEFAULT true,   -- false = 새 적재 거부(기존 데이터는 유지)
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- 수집 단위(파일 또는 API 실행 1회)
 CREATE TABLE data_snapshot (
   id                BIGSERIAL PRIMARY KEY,
   source            TEXT NOT NULL CHECK (source IN ('license_file','license_api')),
-  license_type      TEXT NOT NULL CHECK (license_type IN ('general_restaurant','rest_restaurant','bakery')),
+  license_type      TEXT NOT NULL REFERENCES license_kind(code),   -- 0011 전: CHECK (식품 3종)
   fetched_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
   source_updated_max TIMESTAMPTZ,            -- 원천 데이터갱신시점 최댓값
   row_count         INT NOT NULL,
@@ -36,7 +50,7 @@ CREATE TABLE data_snapshot (
 CREATE TABLE license_raw (
   id            BIGSERIAL PRIMARY KEY,
   snapshot_id   BIGINT NOT NULL REFERENCES data_snapshot(id) ON DELETE CASCADE,
-  license_type  TEXT NOT NULL,
+  license_type  TEXT NOT NULL,          -- 외래 키 없음(스냅샷의 종류와 같다). 동기화는 원본 행이 남은 종류도 지우지 않는다
   mgmt_no       TEXT NOT NULL,
   payload       JSONB NOT NULL,
   UNIQUE (snapshot_id, license_type, mgmt_no)
@@ -57,7 +71,7 @@ CREATE INDEX legal_dong_full_name_idx ON legal_dong (full_name);
 -- 정규화된 업소 기록 (license_type + mgmt_no 당 1행, 최신 상태)
 CREATE TABLE license_record (
   id                BIGSERIAL PRIMARY KEY,
-  license_type      TEXT NOT NULL CHECK (license_type IN ('general_restaurant','rest_restaurant','bakery')),
+  license_type      TEXT NOT NULL REFERENCES license_kind(code),   -- 0011 전: CHECK (식품 3종)
   mgmt_no           TEXT NOT NULL,
   jurisdiction_code TEXT NOT NULL,
   name              TEXT NOT NULL,
