@@ -91,7 +91,9 @@ def summarize(records: pd.DataFrame, result: StaleResult) -> Summary:
             int((ho & (records["license_type"] == kind)).sum()),
             int((area & (records["license_type"] == kind)).sum()),
         )
+        # 기록이 있는 종류만 (등록표에는 적재 전 종류도 있다 — T-131)
         for kind in registry().codes()
+        if (records["license_type"] == kind).any()
     }
     per_floor = records[ho].groupby(["pnu", "floor"]).size().sort_values(ascending=False)
     crowded = per_floor[per_floor >= CROWDED_FLOOR]

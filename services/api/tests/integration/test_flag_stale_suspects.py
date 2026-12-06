@@ -90,6 +90,8 @@ def test_flags_are_written_by_basis(seeded: str) -> None:
     assert (result.area_pairs, result.area_pairs_same_name) == (2, 1)
     assert summary.by_license["general_restaurant"] == (4, 1, 0)
     assert summary.by_license["rest_restaurant"] == (2, 0, 1)
+    # 기록이 있는 종류만, 등록표 순서 (적재 전 종류는 표에 0으로 나오지 않는다 — T-131)
+    assert list(summary.by_license) == ["general_restaurant", "rest_restaurant", "bakery"]
 
     report = render_report(summary, date(2026, 10, 13))
     assert "| 같은 호 | `stale_suspect` | **1** | 16.67% | 화면 배지, 민감도 분석 |" in report

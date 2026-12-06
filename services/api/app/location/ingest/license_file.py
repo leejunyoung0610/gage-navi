@@ -19,13 +19,15 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.location.kinds import Registry, StatsScopeError, ensure_stats_scope, registry
 
+# 컬럼 이름은 `source_columns`가 정본이다(T-131). 다른 모듈이 여기서도 읽으므로 다시 내보낸다
+from app.location.source_columns import JIBUN_ADDR as JIBUN_ADDR
+from app.location.source_columns import MGMT_NO as MGMT_NO
+from app.location.source_columns import ROAD_ADDR as ROAD_ADDR
+from app.location.source_columns import SOURCE_UPDATED_AT as SOURCE_UPDATED_AT
+
 ROLLED_BACK = "rolled_back"  # docs/04 data_snapshot.status (T-114)
 SOURCE_FILE = "license_file"
 
-MGMT_NO = "관리번호"
-JIBUN_ADDR = "지번주소"
-ROAD_ADDR = "도로명주소"
-SOURCE_UPDATED_AT = "데이터갱신시점"
 REQUIRED_COLUMNS = (MGMT_NO, JIBUN_ADDR, ROAD_ADDR, SOURCE_UPDATED_AT)
 SEOUL_PREFIX = "서울특별시"
 

@@ -16,6 +16,7 @@ from app.location.kind_out import (
 from app.location.kinds import (
     FOOD3,
     REGISTRY_PATH,
+    FloorColumns,
     KindGroup,
     LicenseKind,
     RegistryError,
@@ -209,6 +210,118 @@ def test_valid_registry_parses() -> None:
 def test_invalid_registry_is_rejected(text: str, message: str) -> None:
     with pytest.raises(RegistryError, match=message):
         parse_registry(text)
+
+
+# --- 원천 파일 형식 키 (T-131) ------------------------------------------------------------------
+
+# 가상 예시 종류에 붙이는 형식 키. 컬럼 이름은 실제 원천 파일의 이름이다(docs/03 D1.1)
+FORMAT = """
+columns = { "소재지면적" = "약국영업면적" }
+absent_columns = ["업태구분명"]
+floor_columns = { ground = "사용시작지상층", basement = "사용시작지하층" }
+"""
+
+
+def _with_format(keys: str = FORMAT) -> str:
+    return _replace('group = "food"\nactive = false', 'group = "food"\nactive = false' + keys)
+
+
+def test_format_keys_parse() -> None:
+    shop = parse_registry(_with_format()).get("virtual_shop")
+    assert shop.columns == (("소재지면적", "약국영업면적"),)
+    assert shop.absent_columns == frozenset({"업태구분명"})
+    assert shop.floor_columns == FloorColumns(ground="사용시작지상층", basement="사용시작지하층")
+    # 이름을 바꾼 컬럼, 파일에 없는 컬럼, 적지 않은 컬럼(식품 3종과 같은 이름)
+    assert shop.source_column("소재지면적") == "약국영업면적"
+    assert shop.source_column("업태구분명") is None
+    assert shop.source_column("관리번호") == "관리번호"
+    # 형식 키를 쓰지 않은 종류는 식품 3종 파일 형식 그대로
+    food = parse_registry(VALID).get("virtual_food")
+    assert (food.columns, food.absent_columns, food.floor_columns) == ((), frozenset(), None)
+
+
+def test_unverified_dataset_is_left_empty_only_while_inactive() -> None:
+    """확인하지 않은 데이터셋 번호는 지어내지 않고 ""로 둔다(AGENTS.md §2.3).
+
+    적재할 종류(active)는 번호가 있어야 한다.
+    """
+    parsed = parse_registry(_replace('dataset = "99999998"', 'dataset = ""'))
+    assert parsed.get("virtual_shop").dataset is None
+    with pytest.raises(RegistryError, match=r"kind\[0\]\.dataset: 비어 있지 않은"):
+        parse_registry(_replace('dataset = "99999999"', 'dataset = ""'))
+
+
+@pytest.mark.parametrize(
+    ("keys", "message"),
+    [
+        ('columns = "약국영업면적"', "columns: 표여야"),
+        (
+            'columns = { "사용시작지상층" = "층" }',
+            "이름을 바꿀 수 없는 컬럼이에요 \\(사용시작지상층\\)",
+        ),
+        ('columns = { "소재지면적" = "" }', r"columns\.소재지면적: 비어 있지 않은"),
+        ('columns = { "소재지면적" = "소재지면적" }', "이름이 같으면 적지 않아요"),
+        ('columns = { "소재지면적" = "총면적", "업태구분명" = "총면적" }', "두 번 쓸 수 없어요"),
+        ('absent_columns = "업태구분명"', "absent_columns: 글자 목록"),
+        ('absent_columns = ["관리번호"]', "빠지면 기록을 만들 수 없는 컬럼이에요 \\(관리번호\\)"),
+        ('absent_columns = ["지번주소"]', "빠지면 기록을 만들 수 없는"),
+        ('absent_columns = ["업태구분명", "업태구분명"]', "같은 컬럼이 두 번"),
+        (
+            'columns = { "업태구분명" = "위생업태명" }\nabsent_columns = ["업태구분명"]',
+            "함께 있어요 \\(업태구분명\\)",
+        ),
+        ('floor_columns = "사용시작지상층"', "floor_columns: 표여야"),
+        ('floor_columns = { ground = "사용시작지상층" }', "floor_columns: 빠진 키 basement"),
+        ('floor_columns = { ground = "가", basement = "나", top = "다" }', "모르는 키 top"),
+        ('floor_columns = { ground = "층", basement = "층" }', "같은 컬럼이에요"),
+        ('floor_columns = { ground = "", basement = "층" }', r"floor_columns\.ground: 비어 있지"),
+    ],
+    ids=[
+        "columns-not-table",
+        "columns-unknown-internal",
+        "columns-empty-source",
+        "columns-same-name",
+        "columns-shared-source",
+        "absent-not-list",
+        "absent-required-mgmt-no",
+        "absent-required-address",
+        "absent-duplicate",
+        "renamed-and-absent",
+        "floor-not-table",
+        "floor-missing-key",
+        "floor-unknown-key",
+        "floor-same-column",
+        "floor-empty",
+    ],
+)
+def test_invalid_format_keys_are_rejected(keys: str, message: str) -> None:
+    with pytest.raises(RegistryError, match=message):
+        parse_registry(_with_format("\n" + keys))
+
+
+def test_candidate_kinds_stay_closed_until_t111() -> None:
+    """T-110 후보 6종(2026-12-06 사용자 결정)은 등록표에 있지만 적재·기준율 밖이다.
+
+    ADR-033 통계 범위 가드.
+
+    T-111에서 적재를 열 때 이 테스트를 고친다.
+    """
+    current = registry()
+    others = [kind for kind in current.kinds if kind.code not in FOOD3_KINDS]
+    assert {kind.name for kind in others} == {
+        "미용업",
+        "이용업",
+        "약국",
+        "안경업",
+        "노래연습장업",
+        "인터넷컴퓨터게임시설제공업",
+    }
+    assert all(not kind.active and kind.base_rate_group is None for kind in others)
+    assert current.active_codes() == FOOD3_KINDS
+    # 원천 층 컬럼은 미용업·이용업만 (docs/10 §3.1, 2026-12-06 사용자 결정)
+    assert sorted(kind.name for kind in current.kinds if kind.floor_columns) == ["미용업", "이용업"]
+    # 노래연습장업 데이터셋 번호는 확인 전이라 비어 있다 (TODO(🔎 T-131))
+    assert [kind.name for kind in current.kinds if kind.dataset is None] == ["노래연습장업"]
 
 
 # --- 통계 범위 가드 ----------------------------------------------------------------------------

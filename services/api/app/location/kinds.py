@@ -15,6 +15,8 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from app.location.source_columns import MAY_BE_ABSENT, REMAPPABLE
+
 REGISTRY_PATH = Path(__file__).with_name("license_kinds.toml")
 
 FOOD3 = "food3"
@@ -27,7 +29,18 @@ _DATASET = re.compile(r"[0-9]+")
 _TOP_KEYS = frozenset({"group", "kind"})
 _GROUP_KEYS = frozenset({"code", "name"})
 _KIND_REQUIRED = frozenset({"code", "name", "dataset", "group", "active"})
-_KIND_OPTIONAL = frozenset({"label", "base_rate_group", "no_fixed_place_categories"})
+_KIND_OPTIONAL = frozenset(
+    {
+        "label",
+        "base_rate_group",
+        "no_fixed_place_categories",
+        # 원천 파일 형식 (T-131, docs/03 D1.1). 식품 3종 파일과 다를 때만 적는다
+        "columns",
+        "absent_columns",
+        "floor_columns",
+    }
+)
+_FLOOR_COLUMN_KEYS = frozenset({"ground", "basement"})
 
 
 class RegistryError(ValueError):
@@ -45,15 +58,34 @@ class KindGroup:
 
 
 @dataclass(frozen=True)
+class FloorColumns:
+    """원천이 층을 따로 주는 컬럼 (docs/10 §3.1). 값은 이 종류 파일의 컬럼 이름."""
+
+    ground: str  # 사용을 시작하는 지상층
+    basement: str  # 사용을 시작하는 지하층
+
+
+@dataclass(frozen=True)
 class LicenseKind:
     code: str
     name: str  # 원천 개방서비스 이름
     label: str  # 화면 이름 (등록표 `label`, 없으면 `name`과 같다 — T-132)
-    dataset: str  # 공공데이터포털 데이터셋 번호
+    dataset: str | None  # 공공데이터포털 데이터셋 번호. 확인 전이면 None (`active = false`만)
     group: str
     base_rate_group: str | None
     no_fixed_place_categories: frozenset[str]
     active: bool
+    # 원천 파일 형식 (T-131). 내부 컬럼(식품 3종 파일의 이름) → 이 종류 파일의 컬럼 이름.
+    # 식품 3종과 다른 것만 둔다
+    columns: tuple[tuple[str, str], ...] = ()
+    absent_columns: frozenset[str] = frozenset()  # 이 종류의 파일에 없는 내부 컬럼
+    floor_columns: FloorColumns | None = None
+
+    def source_column(self, column: str) -> str | None:
+        """내부 컬럼 → 이 종류 파일의 컬럼 이름. 파일에 없다고 적힌 컬럼이면 `None`."""
+        if column in self.absent_columns:
+            return None
+        return dict(self.columns).get(column, column)
 
 
 @dataclass(frozen=True)
@@ -136,15 +168,13 @@ def _parse_kind(entry: object, index: int, groups: frozenset[str]) -> LicenseKin
     code = _require_str(entry["code"], f"{where}.code")
     if not _CODE.fullmatch(code):
         raise RegistryError(f"{where}.code: 영문 소문자·숫자·밑줄만 써요 ({code})")
-    dataset = _require_str(entry["dataset"], f"{where}.dataset")
-    if not _DATASET.fullmatch(dataset):
-        raise RegistryError(f"{where}.dataset: 공공데이터포털 데이터셋 번호(숫자)여야 해요")
     group = _require_str(entry["group"], f"{where}.group")
     if group not in groups:
         raise RegistryError(f"{where}.group: [[group]]에 없는 그룹이에요 ({group})")
     active = entry["active"]
     if not isinstance(active, bool):
         raise RegistryError(f"{where}.active: true 또는 false여야 해요")
+    dataset = _parse_dataset(entry["dataset"], active, where)
 
     base_rate_group: str | None = None
     if "base_rate_group" in entry:
@@ -164,6 +194,7 @@ def _parse_kind(entry: object, index: int, groups: frozenset[str]) -> LicenseKin
     # 화면 이름은 원천 이름과 다를 때만 적는다(지금은 제과점영업 → "제과점", T-132 전 화면 문구)
     label = _require_str(entry["label"], f"{where}.label") if "label" in entry else name
 
+    columns, absent = _parse_columns(entry, where)
     return LicenseKind(
         code=code,
         name=name,
@@ -173,7 +204,73 @@ def _parse_kind(entry: object, index: int, groups: frozenset[str]) -> LicenseKin
         base_rate_group=base_rate_group,
         no_fixed_place_categories=frozenset(categories),
         active=active,
+        columns=columns,
+        absent_columns=absent,
+        floor_columns=_parse_floor_columns(entry.get("floor_columns"), where),
     )
+
+
+def _parse_dataset(value: object, active: bool, where: str) -> str | None:
+    # 확인하지 않은 번호는 지어내지 않고 비워 둔다(AGENTS.md §2.3).
+    # 적재할 수 있는 종류(active)는 번호가 있어야 한다
+    if value == "" and not active:
+        return None
+    dataset = _require_str(value, f"{where}.dataset")
+    if not _DATASET.fullmatch(dataset):
+        raise RegistryError(f"{where}.dataset: 공공데이터포털 데이터셋 번호(숫자)여야 해요")
+    return dataset
+
+
+def _parse_columns(
+    entry: Mapping[str, Any], where: str
+) -> tuple[tuple[tuple[str, str], ...], frozenset[str]]:
+    """`columns`(내부 컬럼 → 이 파일의 컬럼)와 `absent_columns`(이 파일에 없는 내부 컬럼)."""
+    raw = entry.get("columns", {})
+    if not isinstance(raw, dict):
+        raise RegistryError(f"{where}.columns: 표여야 해요 (내부 컬럼 = 이 종류 파일의 컬럼)")
+    columns: list[tuple[str, str]] = []
+    for column, source in raw.items():
+        if column not in REMAPPABLE:
+            raise RegistryError(f"{where}.columns: 이름을 바꿀 수 없는 컬럼이에요 ({column})")
+        source = _require_str(source, f"{where}.columns.{column}")
+        if source == column:
+            raise RegistryError(f"{where}.columns.{column}: 이름이 같으면 적지 않아요")
+        columns.append((column, source))
+    sources = [source for _, source in columns]
+    if len(set(sources)) != len(sources):
+        raise RegistryError(f"{where}.columns: 파일 컬럼 하나를 두 번 쓸 수 없어요")
+
+    absent = entry.get("absent_columns", [])
+    if not isinstance(absent, list) or not all(isinstance(item, str) for item in absent):
+        raise RegistryError(f"{where}.absent_columns: 글자 목록이어야 해요")
+    for column in absent:
+        if column not in MAY_BE_ABSENT:
+            raise RegistryError(
+                f"{where}.absent_columns: 빠지면 기록을 만들 수 없는 컬럼이에요 ({column})"
+            )
+    if len(set(absent)) != len(absent):
+        raise RegistryError(f"{where}.absent_columns: 같은 컬럼이 두 번 나와요")
+    both = sorted(set(absent) & set(raw))
+    if both:
+        raise RegistryError(f"{where}: columns와 absent_columns에 함께 있어요 ({', '.join(both)})")
+    return tuple(columns), frozenset(absent)
+
+
+def _parse_floor_columns(value: object, where: str) -> FloorColumns | None:
+    if value is None:
+        return None
+    place = f"{where}.floor_columns"
+    if not isinstance(value, dict):
+        raise RegistryError(f"{place}: 표여야 해요 (ground, basement)")
+    _check_keys(value, _FLOOR_COLUMN_KEYS, place)
+    missing = sorted(_FLOOR_COLUMN_KEYS - set(value))
+    if missing:
+        raise RegistryError(f"{place}: 빠진 키 {', '.join(missing)}")
+    ground = _require_str(value["ground"], f"{place}.ground")
+    basement = _require_str(value["basement"], f"{place}.basement")
+    if ground == basement:
+        raise RegistryError(f"{place}: 지상층과 지하층이 같은 컬럼이에요")
+    return FloorColumns(ground=ground, basement=basement)
 
 
 def _unique(codes: Iterable[str], what: str) -> None:

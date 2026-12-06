@@ -15,6 +15,12 @@
 #   넣는다(docs/10 §7.2, ADR-033). 키를 빼면 기준율에 넣지 않는다.
 # - no_fixed_place_categories: 고정된 자리가 없는 업태(원천 업태구분명 그대로). 자리 이력·통계에서
 #   뺀다(docs/10 §1.1).
+# - dataset: 확인하지 않은 번호는 지어내지 않고 "" + TODO 주석으로 둔다. active = true인 종류는 반드시 있어야 한다.
+# - 원천 파일 형식(T-131, docs/03 D1.1) — 파일이 식품 3종 파일(docs/03 D1)과 다를 때만 적는다.
+#   columns: 내부 컬럼(식품 3종 파일의 이름) = 이 종류 파일의 컬럼 이름.
+#   absent_columns: 이 종류 파일에 없는 내부 컬럼(값은 비워 두고 지어내지 않는다 — ADR-003).
+#   floor_columns: 원천이 층을 따로 주는 컬럼. 주소에서 층을 읽지 못한 기록에만 쓴다(docs/10 §3.1).
+#   어댑터(`app/location/ingest/kind_format.py`)는 파일에 이 컬럼들이 없으면 멈춘다(형식이 바뀐 것).
 
 # 업종 그룹 — 화면에서 업종을 묶어 보여 줄 단위(docs/40 §13.3). T-132부터 응답 `license_kinds`의 group에
 # 실리지만 아직 화면에 쓰지 않는다(처음 보이는 것은 T-111). "음식점·제과점"은 2026-12-06 사용자 결정
@@ -49,3 +55,74 @@ group = "food"
 base_rate_group = "food3"
 no_fixed_place_categories = ["푸드트럭", "이동조리"]
 active = true
+
+# ---- 식품 3종 밖 종류 (T-131 실측, 2026-12-06 사용자 결정 — T-110 후보 6종) ----------------------------
+# 적재는 T-111까지 닫는다(active = false, ADR-033 통계 범위 가드). 기준율 그룹(base_rate_group)은 없다.
+# 그룹 이름은 원천 파일 이름의 분류(생활·건강·문화) 그대로다. 화면에서 묶을 단위와 이름은 아직 정하지 않았다
+# TODO(🧑 T-111). 종류의 화면 이름(label)도 T-111에서 정한다(지금은 원천 이름).
+# 병원은 후보에서 뺐다(서울 931행, 요양·종합병원이 섞이고 건물 전체를 쓰는 기록이 많다. 동네 의원은 파일
+# 데이터가 없다 — docs/03 D1.1).
+
+[[group]]
+code = "living"
+name = "생활"  # TODO(🧑 T-111): 화면 그룹 이름
+
+[[group]]
+code = "health"
+name = "건강"  # TODO(🧑 T-111): 화면 그룹 이름
+
+[[group]]
+code = "culture"
+name = "문화"  # TODO(🧑 T-111): 화면 그룹 이름
+
+[[kind]]
+code = "beauty"
+name = "미용업"
+dataset = "15045037"
+group = "living"
+active = false
+floor_columns = { ground = "사용시작지상층", basement = "사용시작지하층" }
+
+[[kind]]
+code = "barber"
+name = "이용업"
+dataset = "15045038"
+group = "living"
+active = false
+floor_columns = { ground = "사용시작지상층", basement = "사용시작지하층" }
+
+[[kind]]
+code = "pharmacy"
+name = "약국"
+dataset = "15045036"
+group = "health"
+active = false
+columns = { "소재지면적" = "약국영업면적" }
+absent_columns = ["업태구분명"]
+
+[[kind]]
+code = "optician"
+name = "안경업"
+dataset = "15045028"
+group = "health"
+active = false
+columns = { "소재지면적" = "총면적" }
+absent_columns = ["업태구분명"]
+
+[[kind]]
+code = "karaoke"
+name = "노래연습장업"
+dataset = ""  # TODO(🔎 T-131): 공공데이터포털 파일데이터 번호를 포털에서 확인하지 않았다
+group = "culture"
+active = false
+columns = { "소재지면적" = "시설면적" }
+absent_columns = ["업태구분명"]
+
+[[kind]]
+code = "pc_room"
+name = "인터넷컴퓨터게임시설제공업"
+dataset = "15045073"
+group = "culture"
+active = false
+columns = { "소재지면적" = "시설면적" }
+absent_columns = ["업태구분명"]
