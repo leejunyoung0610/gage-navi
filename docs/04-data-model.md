@@ -19,6 +19,7 @@ CREATE EXTENSION IF NOT EXISTS postgis;
 -- 정본은 저장소 `services/api/app/location/license_kinds.toml`. `jobs.sync_license_kinds`가 이 테이블로 옮긴다
 --   (멱등. 데이터가 가리키는 종류를 등록표에서 빼면 아무것도 바꾸지 않고 실패한다).
 -- 종류를 더할 때 마이그레이션이 필요 없도록 CHECK 목록 대신 외래 키로 묶는다. 0011은 식품 3종 행을 함께 넣는다.
+-- 등록표의 원천 파일 형식(`columns`·`absent_columns`·`floor_columns`, T-131)도 옮기지 않는다 — 파일을 읽는 쪽이 등록표에서 읽는다.
 -- 이 테이블은 참조 무결성(등록표에 없는 종류의 적재를 막는 외래 키)용 사본이다. 등록표의 화면 이름 `label`(T-132)은
 --   옮기지 않는다(컬럼·마이그레이션 없음) — API는 업종 이름·그룹을 프로세스 안 등록표(`kinds.registry()`)에서 읽어
 --   응답 `license_kinds`로 보낸다(docs/30 §2). 그래서 `label`만 바꾼 등록표는 동기화해도 이 테이블이 바뀌지 않는다.
@@ -27,7 +28,7 @@ CREATE TABLE license_kind (
   name            TEXT NOT NULL,            -- 원천 표기 그대로 ('일반음식점', '제과점영업')
   group_code      TEXT NOT NULL,            -- 화면 묶음 ('food')
   base_rate_group TEXT,                     -- 기준율 묶음 ('food3'). NULL = 기준율 계산에 넣지 않음
-  dataset         TEXT,                     -- 공공데이터포털 데이터셋 번호
+  dataset         TEXT,                     -- 공공데이터포털 데이터셋 번호. 확인 전이면 NULL(등록표 `dataset = ""`, active = false만 — T-131)
   active          BOOLEAN NOT NULL DEFAULT true,   -- false = 새 적재 거부(기존 데이터는 유지)
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -80,9 +81,10 @@ CREATE TABLE license_record (
   name              TEXT NOT NULL,
   biz_category      TEXT,
   status            TEXT NOT NULL CHECK (status IN ('open','closed','suspended','other')),
+                                         -- other: 등록취소·전출(식품 3종 밖 종류만, docs/03 D1.1 — 2026-12-06 사용자 결정)
   status_raw        TEXT NOT NULL,
   opened_on         DATE,
-  closed_on         DATE,
+  closed_on         DATE,                -- 폐업일자. 등록취소(other)는 폐업일자, 없으면 인허가취소일자(화면 끝 날짜, docs/03 D1.1)
   area_m2           NUMERIC(10,2),
   jibun_addr        TEXT,
   road_addr         TEXT,
@@ -90,6 +92,9 @@ CREATE TABLE license_record (
   sigungu_code      CHAR(5),             -- 법정동코드 앞 5자리
   floor             TEXT,                -- '1','2',…,'B1','B2' / 파싱 실패 NULL
   floor_source      TEXT CHECK (floor_source IN ('jibun_tail','road_detail')),
+                                         -- 'floor_columns'(원천 층 컬럼, docs/10 §3.1, T-131)은 정규화가 만들지만 아직 CHECK에 없다.
+                                         -- 그 값을 내는 종류(미용업·이용업)를 DB에 넣을 때(T-111) 마이그레이션으로 더한다. 지금은
+                                         -- 적재 입구가 그 종류를 막는다(ADR-033 통계 범위 가드)
   ho_list           TEXT[] NOT NULL DEFAULT '{}',
   geom              GEOMETRY(Point, 4326),
   bulk_closure      BOOLEAN NOT NULL DEFAULT false,   -- ADR-020. 그날의 관할 이름·건수는 closure_surge_day
@@ -99,7 +104,7 @@ CREATE TABLE license_record (
   source_updated_at TIMESTAMPTZ,
   last_snapshot_id  BIGINT REFERENCES data_snapshot(id),
   parse_version     TEXT NOT NULL,
-  UNIQUE (license_type, mgmt_no),
+  UNIQUE (license_type, mgmt_no),         -- 노래연습장업·PC방·안경업은 관리번호가 파일 안에서 겹친다(관할마다 따로 매김, T-131) — 키는 T-111에서 정한다
   CHECK (closed_on IS NULL OR opened_on IS NULL OR closed_on >= opened_on)
 );
 CREATE INDEX license_record_floor_idx ON license_record (pnu, floor);
