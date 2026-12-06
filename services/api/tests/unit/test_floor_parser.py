@@ -8,6 +8,7 @@ import pytest
 
 from app.location.normalize.floor_parser import (
     FloorResult,
+    floor_from_columns,
     floor_sort_key,
     parse_floor,
     parse_floor_text,
@@ -124,6 +125,34 @@ def test_no_floor() -> None:
 )
 def test_road_detail(road_addr: str | None, expected: str) -> None:
     assert road_detail(road_addr) == expected
+
+
+@pytest.mark.parametrize(
+    ("ground", "basement", "expected"),
+    [
+        ("2", "", "2"),
+        ("1", "0", "1"),
+        ("", "1", "B1"),
+        ("0", "2", "B2"),
+        # 지하층이 있으면 지하층 (주소 규칙에서 지하 표기를 먼저 읽는 것과 같은 순서)
+        ("1", "1", "B1"),
+        (" 3 ", None, "3"),
+        # 0·빈 값·범위 밖(호수를 잘못 넣은 값 등)은 층이 없는 것으로 본다
+        ("0", "0", None),
+        ("", "", None),
+        (None, None, None),
+        ("118", "", None),
+        ("", "11", None),
+        ("99", "", "99"),
+        ("", "9", "B9"),
+        ("2층", "", None),
+        ("1.0", "", None),
+        ("-1", "", None),
+    ],
+)
+def test_floor_from_columns(ground: str | None, basement: str | None, expected: str | None) -> None:
+    """원천 층 컬럼(사용시작지상층·사용시작지하층) → 층 (docs/10 §3.1, T-131)."""
+    assert floor_from_columns(ground, basement) == expected
 
 
 def test_sort_order() -> None:

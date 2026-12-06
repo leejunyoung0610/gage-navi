@@ -140,6 +140,7 @@ def build_validation(
         "no_fixed_place": stat.no_fixed_place,
         "floor_conflict": stat.floor_conflict,
         "ho_conflict": stat.ho_conflict,
+        "floor_from_columns": stat.floor_from_columns,  # docs/10 §3.1 (T-131)
         "status_counts": stat.status_counts,
         "category_counts": stat.category_counts,
     }
