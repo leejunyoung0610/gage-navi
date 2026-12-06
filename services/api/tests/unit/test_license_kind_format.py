@@ -1,0 +1,441 @@
+"""종류별 원천 파일 → 정규화 (T-131 수용 기준, docs/03 D1.1).
+
+`tests/unit/data/license_files/`는 공공데이터포털 서울 파일(2026-12-06 내려받음)에서
+`jobs.sample_license_fixtures`로 고른 **실제 행**이다(전화번호만 지움, 고른 이유는 `manifest.json`).
+기대값은 원천 행의 값을 사람이 읽고 적었다(주석에 원문). 식품 3종 행과 `가상`이 붙은 값은
+가상 예시다. 새 종류는 T-111 전까지 DB에 적재하지 않으므로(ADR-033 통계 범위 가드) 파일 읽기와
+순수 함수로 시험한다.
+"""
+
+import csv
+import json
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import pytest
+
+from app.address.pnu import LegalDongIndex
+from app.location.ingest.file_measure import (
+    NOT_MEASURED,
+    compare_mixing,
+    kind_for_file,
+    measure_file,
+    render_report,
+)
+from app.location.ingest.kind_format import (
+    FRAME_COLUMNS,
+    KindFormatError,
+    column_plan,
+    read_kind_file,
+    to_frame,
+)
+from app.location.kinds import FOOD3, LicenseKind, registry
+from app.location.normalize.records import LICENSE_TYPE, Normalized, normalize
+from app.location.source_columns import (
+    AREA,
+    CANCELLED_ON,
+    CATEGORY,
+    FLOOR_COLUMN_BASEMENT,
+    FLOOR_COLUMN_GROUND,
+    SOURCE_COLUMNS,
+)
+from jobs import measure_license_files, sample_license_fixtures
+from tests.license_csv import write_csv
+
+FIXTURES = Path(__file__).parent / "data" / "license_files"
+MANIFEST = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))
+FILES = {entry["kind"]: FIXTURES / entry["file"] for entry in MANIFEST["files"]}
+EMPTY_INDEX = LegalDongIndex({}, {})
+PHONE = "전화번호"
+
+
+def kind(code: str) -> LicenseKind:
+    return registry().get(code)
+
+
+def normalized(code: str) -> Normalized:
+    return normalize(read_kind_file(FILES[code], kind(code)), EMPTY_INDEX)
+
+
+def record(result: Normalized, mgmt_no: str, jurisdiction: str | None = None) -> dict[str, Any]:
+    records = result.records
+    matched = records[records["mgmt_no"] == mgmt_no]
+    if jurisdiction is not None:
+        matched = matched[matched["jurisdiction_code"] == jurisdiction]
+    assert len(matched) == 1, mgmt_no
+    found: dict[str, Any] = matched.iloc[0].to_dict()
+    return found
+
+
+# ---- 픽스처 --------------------------------------------------------------------------------------
+
+
+def test_fixtures_cover_every_candidate_kind_without_phone_numbers() -> None:
+    """후보 6종의 실제 파일 일부, 종류마다 수십 행 이하, 전화번호는 비어 있다(AGENTS.md §2.7)."""
+    current = registry()
+    assert set(FILES) == set(current.codes()) - set(current.members(FOOD3))
+    for code, path in FILES.items():
+        assert kind_for_file(path, current) == kind(code)
+        with path.open(encoding="cp949", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        assert 10 <= len(rows) <= 30
+        assert all(row[PHONE] == "" for row in rows)
+
+
+# ---- 어댑터: 파일 컬럼 → 정규화 입력 ----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("code", "area", "category", "cancelled", "floors"),
+    [
+        ("beauty", "소재지면적", "업태구분명", None, ("사용시작지상층", "사용시작지하층")),
+        ("barber", "소재지면적", "업태구분명", None, ("사용시작지상층", "사용시작지하층")),
+        ("pharmacy", "약국영업면적", None, "인허가취소일자", (None, None)),
+        ("optician", "총면적", None, "인허가취소일자", (None, None)),
+        ("karaoke", "시설면적", None, "인허가취소일자", (None, None)),
+        ("pc_room", "시설면적", None, "인허가취소일자", (None, None)),
+    ],
+)
+def test_column_plan_per_kind(
+    code: str,
+    area: str,
+    category: str | None,
+    cancelled: str | None,
+    floors: tuple[str | None, str | None],
+) -> None:
+    """종류마다 다른 면적·업태 컬럼(docs/03 D1.1). 없는 컬럼은 지어내지 않고 빈 값(`None`)."""
+    with FILES[code].open(encoding="cp949", newline="") as handle:
+        header = next(csv.reader(handle))
+    plan = column_plan(header, kind(code))
+    assert (plan[AREA], plan[CATEGORY], plan[CANCELLED_ON]) == (area, category, cancelled)
+    assert (plan[FLOOR_COLUMN_GROUND], plan[FLOOR_COLUMN_BASEMENT]) == floors
+    # 나머지 내부 컬럼은 식품 3종 파일과 같은 이름
+    same = [column for column in SOURCE_COLUMNS if column not in (AREA, CATEGORY)]
+    assert all(plan[column] == column for column in same)
+
+
+def test_frame_has_internal_columns_only() -> None:
+    frame = read_kind_file(FILES["pharmacy"], kind("pharmacy"), snapshot_id=7)
+    assert tuple(frame.columns) == FRAME_COLUMNS
+    assert PHONE not in frame.columns and "약국영업면적" not in frame.columns
+    assert set(frame[LICENSE_TYPE]) == {"pharmacy"} and set(frame["snapshot_id"]) == {7}
+    assert set(frame[CATEGORY]) == {""} and set(frame[FLOOR_COLUMN_GROUND]) == {""}
+    # 원천 `약국영업면적` → 내부 `소재지면적` (값은 원문 그대로)
+    with FILES["pharmacy"].open(encoding="cp949", newline="") as handle:
+        source = [row["약국영업면적"] for row in csv.DictReader(handle)]
+    assert frame[AREA].tolist() == source
+
+
+def test_missing_registered_column_stops(tmp_path: Path) -> None:
+    """등록표가 있다고 한 컬럼이 파일에 없으면 형식이 바뀐 것 — 멈춘다(값을 지어내지 않는다)."""
+    with FILES["beauty"].open(encoding="cp949", newline="") as handle:
+        header = next(csv.reader(handle))
+    for missing in ("사용시작지하층", "소재지면적", "관리번호"):
+        with pytest.raises(KindFormatError, match=missing):
+            column_plan([column for column in header if column != missing], kind("beauty"))
+    with pytest.raises(KindFormatError, match="약국영업면적"):
+        column_plan(["소재지면적" if c == "약국영업면적" else c for c in header], kind("pharmacy"))
+
+
+def test_to_frame_streams_rows_and_fills_absent_columns() -> None:
+    plan = column_plan([*SOURCE_COLUMNS, PHONE], kind("general_restaurant"))
+    rows = [dict.fromkeys([*SOURCE_COLUMNS, PHONE], "가상") for _ in range(3)]
+    frame = to_frame(iter(rows), plan, "general_restaurant")
+    assert len(frame) == 3 and set(frame[CANCELLED_ON]) == {""}
+    assert to_frame(iter([]), plan, "general_restaurant").columns.tolist() == list(FRAME_COLUMNS)
+
+
+# ---- 정규화: 실제 행의 층·영업상태·날짜 ------------------------------------------------
+
+
+def test_beauty_floor_columns() -> None:
+    result = normalized("beauty")
+    # 지번 "… 무악현대아파트 상가 205호", 도로명 "… 상가동 205호 (무악동)" — 주소에 층 없음,
+    # 사용시작지상층 2
+    assert (
+        record(result, "3000000-212-2015-00016")["floor"],
+        record(result, "3000000-212-2015-00016")["floor_source"],
+    ) == ("2", "floor_columns")
+    # 지번 꼬리 "2층", 사용시작지상층 3 → 주소가 먼저
+    first = record(result, "3000000-211-2019-00004")
+    assert (first["floor"], first["floor_source"]) == ("2", "jibun_tail")
+    # 사용시작지하층 "11"(범위 밖), 주소 "을지로2구역지하쇼핑 을특15호" → 층 없음
+    assert record(result, "3010000-215-2026-00004")["floor"] is None
+    # 폐업인데 폐업일자 없음 → 모름, 지번 꼬리에 층 없음 → 사용시작지상층 1
+    no_date = record(result, "3070000-213-1993-00004")
+    assert (no_date["status"], no_date["closed_on"]) == ("closed", None)
+    assert (no_date["floor"], no_date["floor_source"]) == ("1", "floor_columns")
+    # 경기도 주소 → 서울 밖이라 기록에 없다
+    assert (result.records["mgmt_no"] == "3090000-211-2012-00050").sum() == 0
+    stat = result.stats["beauty"]
+    assert stat.non_seoul_excluded == 2 and stat.floor_from_columns >= 3
+    assert record(result, "3000000-212-2015-00016")["biz_category"] == "피부미용업"
+
+
+def test_barber_placeholder_date_and_out_of_range_floor_column() -> None:
+    result = normalized("barber")
+    # 인허가일자 1900-01-01(자리표시) → 모름, 폐업일자 1980-12-06은 그대로
+    placeholder = record(result, "3020000-203-1900-00021")
+    assert (placeholder["opened_on"], placeholder["closed_on"]) == (None, date(1980, 12, 6))
+    # 사용시작지상층 "118"은 호수(도로명 "… 1차 118호") — 층 없음
+    assert record(result, "3170000-203-2022-00006")["floor"] is None
+    # 지번 꼬리 "동양빌딩 102호", 도로명 "동양빌딩 1층 102호", 사용시작지상층 2
+    # → 주소(도로명)가 먼저
+    road = record(result, "3000000-203-2015-00006")
+    assert (road["floor"], road["floor_source"]) == ("1", "road_detail")
+    assert record(result, "3000000-203-2021-00001")["floor_source"] == "floor_columns"
+
+
+def test_pharmacy_old_addresses_and_cancelled_status() -> None:
+    result = normalized("pharmacy")
+    # 직권폐업(취소/말소/만료/정지/중지) → other, 끝 날짜 = 폐업일자 2010-09-09
+    cancelled = record(result, "PHMD120093000034084000002")
+    assert (cancelled["status"], cancelled["status_raw"]) == ("other", "취소/말소/만료/정지/중지")
+    assert cancelled["closed_on"] == date(2010, 9, 9)
+    assert cancelled["area_m2"] == Decimal("30.00") and cancelled["biz_category"] is None
+    # 지번 "… 교북동 82번지 2층" → 꼬리 "번지 2층"
+    assert record(result, "PHMD119753000034084000004")["floor"] == "2"
+    # 지번 없음, 도로명 "… 1층 (종로4가)" → 층은 도로명에서, PNU는 정규식 불일치
+    no_jibun = record(result, "PHMD120163000034084000008")
+    assert (no_jibun["floor"], no_jibun["pnu"]) == ("1", None)
+    # 시도·구 없는 옛 지번 "도선동 253-13"(도로명 없음)은 서울 밖으로 빠진다
+    # — 알려진 한계(docs/10 §2.1)
+    assert (result.records["mgmt_no"] == "PHMD120083030033084000007").sum() == 0
+    # 자리표시 인허가일자, 지번 "… 여의도동 정우빌딩  13-25"는 정규식 불일치
+    placeholder = record(result, "PHMD119003180034084000006")
+    assert (placeholder["opened_on"], placeholder["pnu"]) == (None, None)
+    stat = result.stats["pharmacy"]
+    assert stat.unknown_status == {} and stat.non_seoul_excluded == 3
+    assert stat.pnu_failures["regex_mismatch"] == 3
+
+
+def test_optician_transfer_and_duplicate_management_number() -> None:
+    result = normalized("optician")
+    # 전출(제외/삭제/전출) → other, 폐업일자 없음 → 끝 날짜 모름
+    moved = record(result, "PHMB220163000034082200003")
+    assert (moved["status"], moved["closed_on"], moved["area_m2"]) == (
+        "other",
+        None,
+        Decimal("61.14"),
+    )
+    # 관리번호가 관할(중구·중랑구) 두 곳에 같은 값 — 파일 안에서 고유하지 않다(DV2)
+    assert record(result, "PHMB220183010033082200001", "3010000")["status"] == "open"
+    assert record(result, "PHMB220183010033082200001", "3060000")["status"] == "other"
+    assert result.stats["optician"].duplicate_mgmt_no == 1
+    # 지번 "서울특별시 종로구 종로1가 교보생명빌딩 10층" — 번지가 없어 정규식 불일치,
+    # 꼬리를 못 얻어 층도 없음
+    assert record(result, "PHMB220013000034082200001")["floor"] is None
+
+
+def test_karaoke_cancelled_end_dates() -> None:
+    """등록취소의 끝 날짜: 폐업일자 → 인허가취소일자 → 모름(2026-12-06 사용자 결정)."""
+    result = normalized("karaoke")
+    # 등록취소, 인허가취소일자 2026-08-18만 있음
+    assert record(result, "CDFF3242051992000014")["closed_on"] == date(2026, 8, 18)
+    # 직권말소, 폐업일자 2023-12-28
+    assert record(result, "CDFF3242051996000014")["closed_on"] == date(2023, 12, 28)
+    # 등록취소, 둘 다 없음 → 모름. 지번 꼬리 "지하1층"
+    unknown = record(result, "CDFF3242052008000009")
+    assert (unknown["status"], unknown["closed_on"], unknown["floor"]) == ("other", None, "B1")
+    assert result.stats["karaoke"].unknown_status == {}
+
+
+def test_pc_room_management_number_is_unique_only_with_jurisdiction() -> None:
+    """노래연습장업·PC방의 관리번호는 관할마다 따로 매겨져 파일 안에서 겹친다.
+
+    (개방자치단체코드, 관리번호)로는 겹치지 않는다. T-111 전에 키를 정한다.
+    """
+    result = normalized("pc_room")
+    jongno = record(result, "CDFF2241022008000059", "3000000")
+    junggu = record(result, "CDFF2241022008000059", "3010000")
+    assert (jongno["floor"], junggu["floor"]) == ("2", "B1")  # "(2층)", "지층"
+    assert result.stats["pc_room"].duplicate_mgmt_no == 1
+    cancelled = record(result, "CDFF2241022008000048")  # 등록취소, 인허가취소일자 2009-07-15
+    assert (cancelled["status"], cancelled["closed_on"]) == ("other", date(2009, 7, 15))
+    moved = record(result, "CDFF2241022012000002")  # 전출, 폐업일자 2012-09-11은 그대로 둔다
+    assert (moved["status"], moved["closed_on"], moved["floor"]) == (
+        "other",
+        date(2012, 9, 11),
+        "1",
+    )
+    assert record(result, "CDFF2241021999000057")["closed_on"] is None  # 직권말소, 날짜 없음
+
+
+# ---- 식품 3종 결과가 바뀌지 않는다 (수용 기준) -----------------------------------------
+
+FOOD_INDEX = LegalDongIndex.from_rows([("1121510700", "서울특별시 광진구 화양동", False)])
+
+
+def food_row(number: int, kind_code: str, **values: str) -> dict[str, object]:
+    """식품 3종 가상 예시 행."""
+    base: dict[str, object] = dict.fromkeys(FRAME_COLUMNS, "")
+    base |= {
+        "snapshot_id": 1,
+        LICENSE_TYPE: kind_code,
+        "개방자치단체코드": "3040000",
+        "관리번호": f"3040000-101-2020-{number:05d}",
+        "인허가일자": "2010-01-02",
+        "영업상태명": "영업/정상",
+        "소재지면적": "33.50",
+        "사업장명": f"가상식당{number}",
+        "업태구분명": "한식",
+        "지번주소": f"서울특별시 광진구 화양동 {number}-1 가상상가 1층 101호",
+        "도로명주소": "서울특별시 광진구 가상로 1, 1층 101호 (화양동)",
+        "좌표정보(X)": "205000.0",
+        "좌표정보(Y)": "450000.0",
+        "데이터갱신시점": "2026-10-01 10:00:00",
+    }
+    return base | values
+
+
+def food_frame() -> pd.DataFrame:
+    """식품 3종 가상 예시 39행: 홀수 번호는 폐업(날짜가 흩어져 급증일이 없다), 짝수는 영업 중."""
+    kinds = registry().members(FOOD3)
+    rows = [
+        food_row(n, kinds[n % 3], 영업상태명="폐업", 폐업일자=f"2020-0{1 + n % 9}-1{n % 9}")
+        if n % 2
+        else food_row(n, kinds[n % 3])
+        for n in range(1, 40)
+    ]
+    return pd.DataFrame(rows, columns=list(FRAME_COLUMNS))
+
+
+def all_candidate_frames() -> pd.DataFrame:
+    return pd.concat(
+        [read_kind_file(path, kind(code)) for code, path in FILES.items()], ignore_index=True
+    )
+
+
+def test_food3_records_do_not_change_when_new_kinds_are_normalized_together() -> None:
+    """식품 3종만 정규화한 기록 = 후보 6종 실제 행과 함께 정규화한 기록의 식품 3종 (모든 컬럼)."""
+    food = food_frame()
+    mix = compare_mixing(food, all_candidate_frames(), FOOD_INDEX, registry().members(FOOD3))
+    assert mix.food_records == len(food)
+    assert mix.differing == {}
+    assert (mix.bulk_alone, mix.bulk_mixed) == (0, 0)
+    alone = normalize(food, FOOD_INDEX)
+    mixed = normalize(pd.concat([food, all_candidate_frames()], ignore_index=True), FOOD_INDEX)
+    for code in registry().members(FOOD3):
+        assert mixed.stats[code] == alone.stats[code]
+
+
+def test_mixing_changes_food3_surge_flags_finding_for_t111() -> None:
+    """발견(T-111에 넘김): 폐업 처리 급증일은 정규화 입력 전체로 세므로(docs/10 §5) 새 종류의
+    폐업이 같은 관할·날짜에 있으면 식품 3종 기록의 `bulk_closure`가 바뀐다. 그래서 T-130 가드가
+    새 종류의 적재를 막고 있다. 정의를 바꾸지 않고 지금 동작을 적는다 — T-111에서 기준율 그룹별로
+    셀지 정하면 이 테스트를 고친다.
+    """
+    food_kind = registry().members(FOOD3)[0]
+    rows = []
+    for day in range(1, 5):  # 평소: 하루 2건
+        for _ in range(2):
+            rows.append(
+                food_row(len(rows) + 1, food_kind, 영업상태명="폐업", 폐업일자=f"2020-03-0{day}")
+            )
+    for _ in range(25):  # 그날 식품 25건 — 30건 미만이라 혼자서는 급증일이 아니다
+        rows.append(food_row(len(rows) + 1, food_kind, 영업상태명="폐업", 폐업일자="2020-03-09"))
+    food = pd.DataFrame(rows, columns=list(FRAME_COLUMNS))
+    others = pd.DataFrame(
+        [
+            food_row(100 + n, "beauty", 영업상태명="폐업", 폐업일자="2020-03-09")
+            | {"관리번호": f"3040000-211-2020-{n:05d}"}
+            for n in range(5)
+        ],
+        columns=list(FRAME_COLUMNS),
+    )
+    mix = compare_mixing(food, others, FOOD_INDEX, [food_kind])
+    assert (mix.surge_cells_alone, mix.surge_cells_mixed) == (0, 1)
+    assert (mix.bulk_alone, mix.bulk_mixed) == (0, 25)
+    assert mix.differing == {"bulk_closure": 25}
+
+
+# ---- 실측 잡·픽스처 잡 ---------------------------------------------------------------------------
+
+
+def test_measure_file_on_fixture() -> None:
+    measure = measure_file(FILES["karaoke"], kind("karaoke"), registered=True)
+    assert (measure.rows, measure.encoding, len(measure.header)) == (20, "cp949", 50)
+    assert measure.area_column == "시설면적" and measure.category_column is None
+    assert measure.cancelled_end == (2, 2, 1)  # 폐업일자 / 인허가취소일자 / 모름 (서울 행)
+    assert measure.duplicate_mgmt_rows == 2 and measure.duplicate_key_rows == 0
+    assert measure.validation["checks"]["DV6"]["result"] == NOT_MEASURED
+    assert measure.validation["failed"] == ["DV2"]
+    beauty = measure_file(FILES["beauty"], kind("beauty"), registered=True)
+    assert beauty.column_floor is not None and beauty.column_floor.fills >= 3
+    report = render_report([measure, beauty], source_dir="가상", legal_dong=None)
+    assert "| 노래연습장업 | `karaoke` | 20 |" in report
+    assert (
+        "등록취소(`취소/말소/만료/정지/중지`) 서울 행의 끝 날짜: "
+        "폐업일자 2, 인허가취소일자 2, 모름 1" in report
+    )
+    assert "층 컬럼으로 층이 나오는 서울 행" in report
+    # 업소 이름·주소·전화번호는 리포트에 없다
+    with FILES["karaoke"].open(encoding="cp949", newline="") as handle:
+        names = [row["사업장명"] for row in csv.DictReader(handle)]
+    assert not any(name in report for name in names if len(name) >= 4)
+
+
+def test_measure_job_writes_report(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = tmp_path / "report.md"
+    assert measure_license_files.main(["--dir", str(FIXTURES), "--out", str(out)]) == 0
+    line = json.loads(capsys.readouterr().out)
+    assert {item["kind"] for item in line["files"]} == set(FILES)
+    first = out.read_text(encoding="utf-8")
+    # 같은 파일이면 같은 결과 (멱등)
+    assert measure_license_files.main(["--dir", str(FIXTURES), "--out", str(out)]) == 0
+    assert out.read_text(encoding="utf-8") == first
+
+
+def test_measure_job_compares_with_food_files(tmp_path: Path) -> None:
+    food_dir = tmp_path / "food"
+    food_dir.mkdir()
+    food = food_frame()
+    rows = food[food[LICENSE_TYPE] == "general_restaurant"][list(SOURCE_COLUMNS)].astype(str)
+    write_csv(
+        food_dir / "식품_일반음식점_서울특별시.csv",
+        rows=rows.to_numpy().tolist(),
+        columns=list(SOURCE_COLUMNS),
+    )
+    out = tmp_path / "report.md"
+    args = ["--dir", str(FIXTURES), "--out", str(out), "--food-dir", str(food_dir)]
+    assert measure_license_files.main(args) == 0
+    report = out.read_text(encoding="utf-8")
+    assert "## 식품 3종과 섞어 정규화" in report
+    assert "값이 달라진 컬럼: 없음" in report
+
+
+def test_measure_job_stops_on_changed_format(tmp_path: Path) -> None:
+    source = tmp_path / "raw"
+    source.mkdir()
+    with FILES["pharmacy"].open(encoding="cp949", newline="") as handle:
+        rows = list(csv.reader(handle))
+    rows[0] = ["면적" if column == "약국영업면적" else column for column in rows[0]]
+    write_csv(source / "건강_약국_서울특별시.csv", rows=rows[1:], columns=rows[0])
+    out = tmp_path / "report.md"
+    assert measure_license_files.main(["--dir", str(source), "--out", str(out)]) == 1
+    assert not out.exists()
+
+
+def test_sample_job_blanks_phone_numbers(tmp_path: Path) -> None:
+    """픽스처 잡은 고른 행의 전화번호를 지우고 고른 이유를 관리번호와 함께 적는다."""
+    source = tmp_path / "raw"
+    source.mkdir()
+    with FILES["barber"].open(encoding="cp949", newline="") as handle:
+        rows = list(csv.reader(handle))
+    phone = rows[0].index(PHONE)
+    for row in rows[1:]:
+        row[phone] = "02-0000-0000"  # 가상 예시
+    write_csv(source / FILES["barber"].name, rows=rows[1:], columns=rows[0])
+    out = tmp_path / "fixtures"
+    assert sample_license_fixtures.main(["--dir", str(source), "--out", str(out)]) == 0
+    with (out / FILES["barber"].name).open(encoding="cp949", newline="") as handle:
+        sampled = list(csv.DictReader(handle))
+    assert sampled and all(row[PHONE] == "" for row in sampled)
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    entry = manifest["files"][0]
+    assert entry["kind"] == "barber" and len(entry["rows"]) == len(sampled)
+    assert "02-0000-0000" not in (out / "manifest.json").read_text(encoding="utf-8")
+    assert any("층: 층 컬럼에만" in row["reasons"] for row in entry["rows"])
