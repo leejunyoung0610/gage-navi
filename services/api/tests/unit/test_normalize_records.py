@@ -1,4 +1,4 @@
-"""인허가 원본 행 정규화 (T-016). 업소·주소·관리번호·법정동코드는 모두 가상 예시다."""
+"""인허가 원본 행 정규화 (T-016, T-131). 업소·주소·관리번호·법정동코드는 모두 가상 예시다."""
 
 from datetime import date
 from decimal import Decimal
@@ -7,13 +7,26 @@ import pandas as pd
 import pytest
 
 from app.address.pnu import LegalDongIndex
+from app.location.kinds import registry
 from app.location.normalize.records import (
+    CANCELLED,
     LICENSE_TYPE,
     SNAPSHOT_ID,
     SOURCE_COLUMNS,
+    STATUS_MAP,
+    TRANSFERRED,
     normalize,
     parse_area,
     parse_date,
+    parse_record_date,
+    status_map,
+)
+from app.location.source_columns import (
+    CANCELLED_ON as CANCELLED_ON_COLUMN,
+)
+from app.location.source_columns import (
+    FLOOR_COLUMN_BASEMENT,
+    FLOOR_COLUMN_GROUND,
 )
 
 INDEX = LegalDongIndex.from_rows(
@@ -246,3 +259,142 @@ def test_parse_date(value: str, expected: date | None) -> None:
 )
 def test_parse_area(value: str, expected: Decimal | None) -> None:
     assert parse_area(value) == expected
+
+
+# ---- T-131: 식품 3종 밖 종류 규칙 (2026-12-06 사용자 결정) ----
+# 종류 코드는 등록표의 것, 행은 가상 예시
+
+OUTSIDE_FOOD3 = "pc_room"  # 등록표에 있고 기준율 그룹 밖 (active = false)
+
+
+def frame_with(rows: list[dict[str, object]]) -> pd.DataFrame:
+    """선택 컬럼(인허가취소일자, 층 컬럼)까지 있는 정규화 입력."""
+    columns = [
+        SNAPSHOT_ID,
+        LICENSE_TYPE,
+        *SOURCE_COLUMNS,
+        CANCELLED_ON_COLUMN,
+        FLOOR_COLUMN_GROUND,
+        FLOOR_COLUMN_BASEMENT,
+    ]
+    extra = {CANCELLED_ON_COLUMN: "", FLOOR_COLUMN_GROUND: "", FLOOR_COLUMN_BASEMENT: ""}
+    return pd.DataFrame([extra | values for values in rows], columns=columns)
+
+
+def test_cancelled_and_transferred_statuses_only_outside_food3() -> None:
+    """등록취소·전출 값은 기준율 그룹 밖 종류만 `other`로 받는다. 식품 3종은 지금처럼 DV5 실패."""
+    rows = [
+        row(1, 영업상태명=CANCELLED, 폐업일자="2015-03-04"),
+        row(2, 영업상태명=TRANSFERRED),
+        row(3, 영업상태명=CANCELLED, 폐업일자="2015-03-04") | {LICENSE_TYPE: OUTSIDE_FOOD3},
+        row(4, 영업상태명=TRANSFERRED) | {LICENSE_TYPE: OUTSIDE_FOOD3},
+        row(5, 영업상태명="직권말소") | {LICENSE_TYPE: OUTSIDE_FOOD3},
+    ]
+    result = normalize(frame_with(rows), INDEX)
+    food = result.stats["general_restaurant"]
+    assert food.unknown_status == {CANCELLED: 1, TRANSFERRED: 1}
+    assert one(result.records, 1)["status"] is None and one(result.records, 2)["status"] is None
+    other = result.stats[OUTSIDE_FOOD3]
+    assert other.unknown_status == {"직권말소": 1}  # 상세영업상태명 같은 값은 여전히 모르는 값
+    third, fourth = one(result.records, 3), one(result.records, 4)
+    assert (third["status"], third["status_raw"]) == ("other", CANCELLED)
+    assert (fourth["status"], fourth["status_raw"]) == ("other", TRANSFERRED)
+    # 폐업으로 세지 않는다 (DV10·급증일 대상 아님)
+    assert (other.closed, other.closed_without_date) == (0, 0)
+
+
+def test_status_map_by_kind() -> None:
+    reg = registry()
+    assert status_map(reg.get("general_restaurant")) == STATUS_MAP
+    assert status_map(None) == STATUS_MAP
+    assert status_map(reg.get(OUTSIDE_FOOD3)) == STATUS_MAP | {
+        CANCELLED: "other",
+        TRANSFERRED: "other",
+    }
+
+
+def test_cancelled_record_end_date() -> None:
+    """등록취소의 끝 날짜: 폐업일자, 없으면 인허가취소일자, 둘 다 없으면 모름.
+
+    2026-12-06 사용자 결정.
+    """
+    kind = {LICENSE_TYPE: OUTSIDE_FOOD3}
+    rows = [
+        row(1, 영업상태명=CANCELLED, 폐업일자="2015-03-04")
+        | kind
+        | {"인허가취소일자": "2016-01-01"},
+        row(2, 영업상태명=CANCELLED) | kind | {"인허가취소일자": "2016-01-01"},
+        row(3, 영업상태명=CANCELLED) | kind,
+        # 전출은 인허가취소일자를 쓰지 않는다 (결정 범위 밖 — 모르면 모름)
+        row(4, 영업상태명=TRANSFERRED) | kind | {"인허가취소일자": "2016-01-01"},
+        # 폐업인데 폐업일자가 없으면 지금처럼 모름 (DV10)
+        row(5, 영업상태명="폐업") | kind | {"인허가취소일자": "2016-01-01"},
+        # 식품 3종은 등록취소를 받지 않으므로 끝 날짜도 채우지 않는다
+        row(6, 영업상태명=CANCELLED) | {"인허가취소일자": "2016-01-01"},
+    ]
+    records = normalize(frame_with(rows), INDEX).records
+    assert [one(records, n)["closed_on"] for n in range(1, 7)] == [
+        date(2015, 3, 4),
+        date(2016, 1, 1),
+        None,
+        None,
+        None,
+        None,
+    ]
+
+
+def test_placeholder_dates_are_unknown() -> None:
+    """원천의 자리표시 날짜 1900-01-01은 모름(ADR-003). `parse_date`(W0 재현)는 그대로 읽는다."""
+    rows = [
+        row(1, 인허가일자="1900-01-01"),
+        row(2, 인허가일자="1900-07-13"),  # 자리표시 값이 아니다 — 원문대로
+        row(3, 영업상태명="폐업", 폐업일자="1900-01-01"),
+    ]
+    result = normalize(frame_with(rows), INDEX)
+    assert one(result.records, 1)["opened_on"] is None
+    assert one(result.records, 2)["opened_on"] == date(1900, 7, 13)
+    assert one(result.records, 3)["closed_on"] is None
+    assert result.stats["general_restaurant"].opened_on_parsed == 2
+    assert parse_date("1900-01-01") == date(1900, 1, 1)
+    assert parse_record_date("1900-01-01") is None
+    assert parse_record_date("2020-01-02") == date(2020, 1, 2)
+
+
+def test_floor_columns_fill_only_when_the_address_has_no_floor() -> None:
+    """원천 층 컬럼은 주소에서 층을 읽지 못했을 때만 쓴다(docs/10 §3.1). 출처는 `floor_columns`."""
+    no_floor = {
+        "지번주소": "서울특별시 광진구 화양동 1-1",
+        "도로명주소": "서울특별시 광진구 가상로 1",
+    }
+    rows = [
+        row(1) | {FLOOR_COLUMN_GROUND: "3"},  # 주소에 1층 → 주소 값
+        row(2, **no_floor) | {FLOOR_COLUMN_GROUND: "3"},
+        row(3, **no_floor) | {FLOOR_COLUMN_GROUND: "1", FLOOR_COLUMN_BASEMENT: "2"},
+        row(4, **no_floor) | {FLOOR_COLUMN_GROUND: "118"},  # 범위 밖 → 층 없음
+        row(5, **no_floor),
+    ]
+    result = normalize(frame_with(rows), INDEX)
+    floors = [
+        (one(result.records, n)["floor"], one(result.records, n)["floor_source"])
+        for n in range(1, 6)
+    ]
+    assert floors == [
+        ("1", "jibun_tail"),
+        ("3", "floor_columns"),
+        ("B2", "floor_columns"),
+        (None, None),
+        (None, None),
+    ]
+    stat = result.stats["general_restaurant"]
+    assert stat.floor_from_columns == 2
+    assert (stat.since_2005, stat.since_2005_with_floor) == (5, 3)
+    assert stat.floor_conflict == 0  # 층 컬럼은 충돌로 세지 않는다
+
+
+def test_optional_columns_may_be_missing() -> None:
+    """선택 컬럼이 없는 입력(정규화 잡이 DB에서 읽는 식품 3종)은 지금과 같다."""
+    rows = [row(1), row(2, 영업상태명="폐업", 폐업일자="2015-03-04")]
+    plain = normalize(frame(rows), INDEX)
+    with_empty = normalize(frame_with(rows), INDEX)
+    pd.testing.assert_frame_equal(plain.records, with_empty.records)
+    assert plain.stats == with_empty.stats

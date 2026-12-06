@@ -4,7 +4,7 @@
 """
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -14,8 +14,7 @@ import numpy.typing as npt
 import pandas as pd
 
 from app.address.pnu import SIDO, LegalDongIndex, parse_jibun
-from app.location.ingest.license_file import JIBUN_ADDR, MGMT_NO, ROAD_ADDR, SOURCE_UPDATED_AT
-from app.location.kinds import registry
+from app.location.kinds import LicenseKind, registry
 from app.location.normalize.bulk_closure import (
     CLOSED_ON,
     COUNT,
@@ -25,41 +24,47 @@ from app.location.normalize.bulk_closure import (
     flag_bulk_closure,
 )
 from app.location.normalize.coords import to_wgs84_arrays
-from app.location.normalize.floor_parser import parse_floor, road_detail
+from app.location.normalize.floor_parser import floor_from_columns, parse_floor, road_detail
 from app.location.normalize.ho_parser import parse_ho
-
-PARSE_VERSION = "2026.10.1"
-
-# 원문 컬럼명 (docs/03 D1 사용 컬럼)
-JURISDICTION_COLUMN = "개방자치단체코드"
-OPENED_ON_COLUMN = "인허가일자"
-STATUS_COLUMN = "영업상태명"
-CLOSED_ON_COLUMN = "폐업일자"
-AREA_COLUMN = "소재지면적"
-NAME_COLUMN = "사업장명"
-CATEGORY_COLUMN = "업태구분명"
-X_COLUMN = "좌표정보(X)"
-Y_COLUMN = "좌표정보(Y)"
-SOURCE_COLUMNS = (
-    JURISDICTION_COLUMN,
-    MGMT_NO,
-    OPENED_ON_COLUMN,
-    STATUS_COLUMN,
-    CLOSED_ON_COLUMN,
-    AREA_COLUMN,
-    NAME_COLUMN,
-    CATEGORY_COLUMN,
+from app.location.source_columns import AREA as AREA_COLUMN
+from app.location.source_columns import CANCELLED_ON as CANCELLED_ON_COLUMN
+from app.location.source_columns import CATEGORY as CATEGORY_COLUMN
+from app.location.source_columns import CLOSED_ON as CLOSED_ON_COLUMN
+from app.location.source_columns import (
+    FLOOR_COLUMN_BASEMENT,
+    FLOOR_COLUMN_GROUND,
     JIBUN_ADDR,
+    MGMT_NO,
     ROAD_ADDR,
-    X_COLUMN,
-    Y_COLUMN,
     SOURCE_UPDATED_AT,
 )
+from app.location.source_columns import JURISDICTION as JURISDICTION_COLUMN
+from app.location.source_columns import NAME as NAME_COLUMN
+from app.location.source_columns import OPENED_ON as OPENED_ON_COLUMN
+from app.location.source_columns import SOURCE_COLUMNS as SOURCE_COLUMNS
+from app.location.source_columns import STATUS as STATUS_COLUMN
+from app.location.source_columns import X as X_COLUMN
+from app.location.source_columns import Y as Y_COLUMN
+
+# 2026.12.1 (T-131): 날짜 자리표시 값, 등록취소·전출 영업상태(기준율 그룹 밖 종류만),
+# 등록취소의 끝 날짜, 원천 층 컬럼(`floor_columns`)을 더했다.
+# 식품 3종에 닿는 것은 자리표시 날짜뿐이다 — docs/03 D1.1
+PARSE_VERSION = "2026.12.1"
+
 LICENSE_TYPE = "license_type"
 SNAPSHOT_ID = "snapshot_id"
 
 # docs/03 D1 영업상태 매핑. 표에 없는 값은 DV5 실패
 STATUS_MAP = {"영업/정상": "open", "폐업": "closed", "휴업": "suspended"}
+# 식품 3종 밖 종류에서 실측한 값 (T-131, 2026-12-06 사용자 결정 — docs/03 D1.1).
+# 둘 다 `other`로 두고 폐업으로 세지 않는다. 원문은 `status_raw`에 남는다
+# (화면 이름 "등록취소"·"전출"은 T-111)
+CANCELLED = "취소/말소/만료/정지/중지"
+TRANSFERRED = "제외/삭제/전출"
+OTHER_STATUS_MAP = {CANCELLED: "other", TRANSFERRED: "other"}
+# 원천이 날짜를 모를 때 넣은 자리표시 값(T-131 실측, docs/03 D1.1). 날짜로 쓰지 않는다(ADR-003)
+PLACEHOLDER_DATES = frozenset({date(1900, 1, 1)})
+FLOOR_FROM_COLUMNS = "floor_columns"  # `floor_source` 값 (docs/10 §3.1)
 # docs/10 §1.1 고정된 자리가 없는 업태는 종류마다 등록표(`license_kinds.toml`)에 둔다 (T-130)
 
 FLOOR_RATIO_FROM = date(2005, 1, 1)  # DV7: 2005년 이후 개업
@@ -102,6 +107,7 @@ class TypeStats:
     floor_conflict: int = 0
     ho_conflict: int = 0
     surge_records: int = 0
+    floor_from_columns: int = 0  # 주소에 층이 없어 원천 층 컬럼으로 정한 기록 (docs/10 §3.1)
 
 
 @dataclass(frozen=True)
@@ -149,6 +155,39 @@ def parse_date(value: str) -> date | None:
         return date.fromisoformat(text)
     except ValueError:
         return None
+
+
+def parse_record_date(value: str) -> date | None:
+    """정규화에 쓰는 날짜: `parse_date`에 더해 자리표시 값(`PLACEHOLDER_DATES`)도 `None`.
+
+    `parse_date`는 W0 재현(docs/50 §3)이 그대로 쓰므로 바꾸지 않는다.
+    """
+    parsed = parse_date(value)
+    return None if parsed in PLACEHOLDER_DATES else parsed
+
+
+def status_map(kind: LicenseKind | None) -> Mapping[str, str]:
+    """종류가 받는 영업상태 값 → `status` (docs/03 D1.1).
+
+    기준율 그룹 종류(지금 `food3`)는 사전 등록 때의 세 값만 받는다 — 등록취소·전출이 나오면
+    DV5로 멈추고 사람이 정한다(기준율 정의가 `other`를 다루지 않는다). 그룹 밖 종류는 두 값을
+    더 받는다. 등록표에 없는 종류도 세 값만.
+    """
+    if kind is None or kind.base_rate_group is not None:
+        return STATUS_MAP
+    return STATUS_MAP | OTHER_STATUS_MAP
+
+
+def _status_maps(codes: Iterable[str]) -> dict[str, Mapping[str, str]]:
+    kinds = {kind.code: kind for kind in registry().kinds}
+    return {code: status_map(kinds.get(code)) for code in codes}
+
+
+def _optional(frame: pd.DataFrame, column: str) -> "pd.Series[str]":
+    """정규화 입력에 없을 수 있는 컬럼(`인허가취소일자`, 층 컬럼). 없으면 빈 값."""
+    if column in frame.columns:
+        return frame[column].fillna("").astype(str)
+    return pd.Series("", index=frame.index, dtype=object)
 
 
 def parse_area(value: str) -> Decimal | None:
@@ -209,13 +248,18 @@ def normalize(
     raw: pd.DataFrame,
     index: LegalDongIndex,
     no_fixed_place: Mapping[str, frozenset[str]] | None = None,
+    statuses: Mapping[str, Mapping[str, str]] | None = None,
 ) -> Normalized:
     """`raw`: `SOURCE_COLUMNS` + `license_type` + `snapshot_id`, 값은 모두 원문 문자열.
 
+    선택 컬럼 `인허가취소일자`·`FLOOR_COLUMN_GROUND`·`FLOOR_COLUMN_BASEMENT`는 있으면 읽고
+    없으면 빈 값으로 본다(종류별 파일 → 이 모양: `app/location/ingest/kind_format.py`, T-131).
     `no_fixed_place`: 종류 → 고정된 자리가 없는 업태. 없으면 등록표 값(docs/10 §1.1).
+    `statuses`: 종류 → 받는 영업상태 값(`status_map`). 없으면 등록표로 정한다.
     """
     fixed_rules = registry().no_fixed_place() if no_fixed_place is None else no_fixed_place
     stats = {str(kind): TypeStats() for kind in raw[LICENSE_TYPE].unique()}
+    status_rules = _status_maps(stats) if statuses is None else statuses
     raw = raw.reset_index(drop=True)
     for license_type, stat in stats.items():
         group = raw[raw[LICENSE_TYPE] == license_type]
@@ -223,7 +267,8 @@ def normalize(
         stat.duplicate_mgmt_no = int(group[MGMT_NO].duplicated().sum())
         status_counts = group[STATUS_COLUMN].str.strip().value_counts()
         stat.status_counts = {str(k): int(v) for k, v in status_counts.to_dict().items()}
-        stat.unknown_status = {k: v for k, v in stat.status_counts.items() if k not in STATUS_MAP}
+        known = status_rules.get(license_type, STATUS_MAP)
+        stat.unknown_status = {k: v for k, v in stat.status_counts.items() if k not in known}
         category_counts = group[CATEGORY_COLUMN].str.strip().value_counts()
         stat.category_counts = {str(k): int(v) for k, v in category_counts.to_dict().items()}
 
@@ -233,10 +278,19 @@ def normalize(
     frame = raw[seoul].reset_index(drop=True)
     kind = frame[LICENSE_TYPE]
 
-    opened = frame[OPENED_ON_COLUMN].map(parse_date)
-    closed_on = frame[CLOSED_ON_COLUMN].map(parse_date)
+    opened = frame[OPENED_ON_COLUMN].map(parse_record_date)
+    closed_on = frame[CLOSED_ON_COLUMN].map(parse_record_date)
     status_raw = frame[STATUS_COLUMN].str.strip()
-    status = status_raw.map(STATUS_MAP)
+    status = pd.Series(np.nan, index=frame.index, dtype=object)
+    for license_type in stats:
+        selected = kind == license_type
+        status[selected] = status_raw[selected].map(status_rules.get(license_type, STATUS_MAP))
+    # 등록취소의 끝 날짜: 폐업일자, 없으면 인허가취소일자, 둘 다 없으면 모른다
+    # (2026-12-06 사용자 결정). 통계는 `status = 'closed'`만 세므로 이 날짜는 화면의 끝 날짜에만
+    # 쓰인다(docs/03 D1.1)
+    cancelled_on = _optional(frame, CANCELLED_ON_COLUMN).map(parse_record_date)
+    use_cancelled = (status_raw == CANCELLED) & (status == "other") & closed_on.isna()
+    closed_on = closed_on.where(~use_cancelled, cancelled_on)
     category = frame[CATEGORY_COLUMN].str.strip()
 
     # ---- 주소 → PNU·층·호
@@ -248,7 +302,13 @@ def normalize(
     abolished_only: list[bool] = []
     floor_conflict: list[bool] = []
     ho_conflict: list[bool] = []
-    for jibun, road in zip(frame[JIBUN_ADDR], frame[ROAD_ADDR], strict=True):
+    for jibun, road, ground, basement in zip(
+        frame[JIBUN_ADDR],
+        frame[ROAD_ADDR],
+        _optional(frame, FLOOR_COLUMN_GROUND),
+        _optional(frame, FLOOR_COLUMN_BASEMENT),
+        strict=True,
+    ):
         parts = parse_jibun(jibun)
         failure: str | None = None
         pnu: str | None = None
@@ -270,8 +330,11 @@ def normalize(
         pnus.append(pnu)
         pnu_failure.append(failure)
         abolished_only.append(only_abolished)
-        floors.append(floor.floor)
-        floor_sources.append(floor.source)
+        # 주소에서 층을 읽지 못했을 때만 원천 층 컬럼 (docs/10 §3.1).
+        # 층 컬럼이 없는 종류는 빈 값이다
+        from_columns = None if floor.floor is not None else floor_from_columns(ground, basement)
+        floors.append(floor.floor if from_columns is None else from_columns)
+        floor_sources.append(floor.source if from_columns is None else FLOOR_FROM_COLUMNS)
         floor_conflict.append(floor.conflict)
         hos.append(ho.ho_list)
         ho_conflict.append(ho.conflict)
@@ -335,6 +398,7 @@ def normalize(
             "coords_outside": outside,
             "closed": is_closed,
             "closed_without_date": is_closed & closed_on.isna(),
+            "floor_from_columns": records["floor_source"] == FLOOR_FROM_COLUMNS,
         }
     )
     _tally(stats, checks, kind)

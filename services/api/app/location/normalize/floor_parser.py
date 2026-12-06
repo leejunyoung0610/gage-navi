@@ -2,6 +2,8 @@
 
 지번주소 꼬리(`tail`)와 도로명주소 상세(`road_detail`)에서 층을 읽어 `B9…B1`, `1…99`, `RF`로
 정규화한다. 규칙은 문서 표 그대로이고 위에서부터 첫 매치를 쓴다. 층을 읽지 못하면 `None`.
+원천이 층을 컬럼으로 따로 주는 종류는 주소에서 읽지 못했을 때만 그 컬럼을 쓴다
+(§3.1, `floor_from_columns`).
 """
 
 import re
@@ -9,7 +11,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
-FloorSource = Literal["jibun_tail", "road_detail"]
+# floor_columns: 원천의 층 컬럼(사용시작지상층·사용시작지하층 — 등록표 `floor_columns`, T-131)
+FloorSource = Literal["jibun_tail", "road_detail", "floor_columns"]
 
 ROOFTOP = "RF"
 _BASEMENT_MAX = 9
@@ -79,6 +82,30 @@ def parse_floor(tail: str | None, road_detail: str | None) -> FloorResult:
     if from_road is not None:
         return FloorResult(from_road, "road_detail", False)
     return FloorResult(None, None, False)
+
+
+_WHOLE_NUMBER = re.compile(r"\d+")
+
+
+def _column_number(value: str | None, maximum: int) -> int | None:
+    """층 컬럼 값 → 1 이상 `maximum` 이하의 정수. 비었거나 0이거나 범위 밖이면 `None`(오입력)."""
+    if value is None or not _WHOLE_NUMBER.fullmatch(value.strip()):
+        return None
+    number = int(value.strip())
+    return number if 1 <= number <= maximum else None
+
+
+def floor_from_columns(ground_start: str | None, basement_start: str | None) -> str | None:
+    """원천 층 컬럼(사용을 시작하는 지상층·지하층) → 층 (docs/10 §3.1, 2026-12-06 사용자 결정).
+
+    지하층이 있으면 `B{n}`(주소 규칙에서 지하 표기를 먼저 읽는 것과 같은 순서), 없으면 지상층.
+    범위는 주소 규칙과 같다(지상 1~99, 지하 1~9) — `0`·빈 값·범위 밖은 층이 없는 것으로 본다.
+    """
+    basement = _column_number(basement_start, _BASEMENT_MAX)
+    if basement is not None:
+        return f"B{basement}"
+    ground = _column_number(ground_start, _GROUND_MAX)
+    return None if ground is None else str(ground)
 
 
 def floor_sort_key(floor: str) -> int:
