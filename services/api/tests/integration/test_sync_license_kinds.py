@@ -171,7 +171,8 @@ def test_unreferenced_removed_kind_is_deleted(db_url: str) -> None:
     sync(db_url, parse_registry(WITH_VIRTUAL))
     result = sync(db_url, registry())
     assert result.deleted == ("virtual_kind",)
-    assert [row[0] for row in execute(db_url, KINDS)] == list(FOOD3)
+    # 남는 것은 저장소 등록표의 종류 전부 (T-131부터 식품 3종 밖 후보도 active = false로 있다)
+    assert [row[0] for row in execute(db_url, KINDS)] == sorted(registry().codes())
 
 
 @pytest.mark.parametrize(
@@ -214,7 +215,10 @@ def test_cli_prints_result_and_fails_on_referenced_removal(
         assert cli.main([]) == 0
         line = json.loads(capsys.readouterr().out)
         assert line["job"] == "sync_license_kinds"
-        assert (line["inserted"], line["updated"], line["deleted"]) == ([], [], [])
+        # 0011 시드(식품 3종)에 없는 등록표 종류만 더한다 (T-131 후보 종류)
+        seeded = {row[0] for row in SEED_0011}
+        added = [code for code in registry().codes() if code not in seeded]
+        assert (line["inserted"], line["updated"], line["deleted"]) == (added, [], [])
 
         # 데이터가 가리키는 종류가 DB에만 있고 등록표에 없으면 종료 코드 1
         execute(
