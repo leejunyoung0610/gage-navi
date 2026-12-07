@@ -33,7 +33,7 @@ uv run python -m jobs.measure_license_files --dir ../../data/raw/<다운로드�
 code = "<영문 소문자 코드>"
 name = "<원천 개방서비스 이름 그대로>"
 dataset = "<포털 데이터셋 번호>"      # 확인 전이면 "" + TODO(🔎) 주석, 그 동안 active = false
-group = "<업종 그룹 코드>"           # [[group]]에 있는 것. 새 그룹이면 [[group]] code·name(화면 이름 🧑)을 더한다
+group = "<업종 그룹 코드>"           # [[group]]에 있는 것. 새 그룹이면 [[group]] code·name(화면 이름 🧑)·shape(남은 모양 — docs/03 D1.1)을 더한다
 active = false                       # 5단계에서 true
 # base_rate_group 은 적지 않는다 — 표시 전용
 # 아래는 파일이 식품 3종 파일과 다를 때만
@@ -77,7 +77,7 @@ deploy/job.sh ingest_licenses --mode full --type <코드> --file /repo/data/raw/
 
 - [ ] 새 종류 기록이 있는 층의 `/api/v1/places/{pnu}/floors/{floor}`에 그 기록이 나오고, `license_kinds`에 그 종류의 `label`·`group`이 있다(등록표에 없으면 빠진다 — 배포가 끝났는지 본다)
 - [ ] 그 필지의 `/api/v1/places/{pnu}`의 `floors[]`·`license_kinds`에 나온다(건물 단면)
-- [ ] 층 페이지·필지 페이지 화면에 업종 이름과 함께 보인다(웹은 응답 값만 쓴다 — T-132)
-- [ ] `/stats/model-card`의 `coverage.record_count`가 늘었고, `model_card`·`base_rate_kinds`는 그대로다
+- [ ] 층 페이지·필지 페이지 화면에 업종 이름과 함께 보인다(웹은 응답 값만 쓴다 — T-132). 층 페이지 "이 층 기록의 업종"에 그룹 모양·이름이 나오고, 그 종류만 있는 층은 기준율 카드 대신 숨김 문구가 나온다(docs/40 §4.4-2·3, T-111)
+- [ ] `/stats/model-card`의 `coverage.record_count`가 늘었고 `coverage.license_kinds`에 새 종류가 있다(홈 데이터 규모·방법론 출처 문구). `model_card`·`base_rate_kinds`는 그대로다
 - [ ] `/stats/biz-categories`의 업종 목록에 새 종류의 업태가 **없다**(업종별 지표는 기준율 그룹만 — docs/10 §7.6)
 - [ ] 결과를 docs/80 그 티켓의 구현 메모와 `reports/refresh_log.md`(갱신 전후 비교)에 남긴다
