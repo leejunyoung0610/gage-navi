@@ -104,7 +104,7 @@ CREATE TABLE license_record (
   source_updated_at TIMESTAMPTZ,
   last_snapshot_id  BIGINT REFERENCES data_snapshot(id),
   parse_version     TEXT NOT NULL,
-  UNIQUE (license_type, mgmt_no),         -- 노래연습장업·PC방·안경업은 관리번호가 파일 안에서 겹친다(관할마다 따로 매김, T-131) — 키는 T-111에서 정한다
+  UNIQUE (license_type, mgmt_no),         -- 노래연습장업·PC방·안경업은 관리번호가 파일 안에서 겹친다(관할마다 따로 매김, T-131) — T-111에서 `{개방자치단체코드}-{관리번호}`로 넣는다(2026-12-06 사용자 결정)
   CHECK (closed_on IS NULL OR opened_on IS NULL OR closed_on >= opened_on)
 );
 CREATE INDEX license_record_floor_idx ON license_record (pnu, floor);
