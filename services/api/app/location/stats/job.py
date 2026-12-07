@@ -45,7 +45,12 @@ SELECT r.id, r.license_type, r.pnu, r.floor, r.status, r.opened_on, r.closed_on,
 FROM license_record r
 LEFT JOIN record_suppression s ON s.record_id = r.id
 WHERE r.license_type = ANY(:kinds)
+ORDER BY r.id
 """
+# 기록 순서를 id로 고정한다(T-111): 로지스틱 적합 등의 부동소수 결과는 마지막 자리가 행 순서에
+# 따라 달라질 수 있는데, 순서 없이 읽으면 다른 종류 기록의 갱신(미갱신 표시 UPDATE 등)으로 물리적
+# 순서가 바뀐다. 정규화가 종류 코드 순으로 기록을 넣으므로 기준율 그룹 기록끼리의 id 순서는 다른
+# 종류와 상관없다
 _W0_COLUMNS = (
     "id",
     "status",
