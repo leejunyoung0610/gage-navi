@@ -2,8 +2,18 @@ import Link from "next/link";
 
 import { formatCount, formatDate } from "@/lib/format";
 import type { Coverage } from "@/lib/home";
+import { kindLabelsText } from "@/lib/kinds";
 
 const NOT_YET = "아직 계산하지 않았어요";
+
+/**
+ * 범위 문구 "서울 {업종 목록}" — 응답 `coverage.license_kinds`의 화면 이름으로 만든다(docs/40 §13.6, T-111).
+ * 응답이 없거나 이 필드가 없는 예전 응답(캐시 1일)이면 업종 목록 없이 "서울"만 쓴다(지어내지 않는다)
+ */
+export function coverageScope(coverage: Coverage | null): string {
+  const kinds = coverage?.license_kinds ?? [];
+  return kinds.length > 0 ? `서울 ${kindLabelsText(kinds)}` : "서울";
+}
 
 /**
  * 홈의 데이터 규모·기준일 (docs/40 §4.1). 두 숫자 모두 이력에 보이는 기록 기준(docs/30 `coverage`).
@@ -40,7 +50,7 @@ export function HomeCoverage({
         </div>
       </dl>
       <p className="text-muted mt-2 text-sm">
-        서울 일반음식점·휴게음식점·제과점영업 ·{" "}
+        {coverageScope(coverage)} ·{" "}
         <span className="whitespace-nowrap">
           {coverage ? `${formatDate(coverage.data_as_of)} 기준` : `기준일 ${NOT_YET}`}
         </span>{" "}

@@ -23,7 +23,7 @@ const TEXT = {
   reverseError: "위치로 주소를 찾지 못했어요.",
   retry: "다시 시도",
   noParcelAtPoint: "이 지점에서는 필지를 찾지 못했어요. 건물 위를 다시 찍어 주세요.",
-  noHistory: "식품 업소 기록 없음",
+  noHistory: "인허가 기록 없음",
   noPnu: "이 주소는 필지를 확인하지 못했어요",
   relatedUnknown: "같은 건물의 다른 필지 기록은 확인하지 못했어요.",
   locationDenied: "위치 권한이 꺼져 있어요. 주소를 입력하거나 지도에서 골라 주세요.",

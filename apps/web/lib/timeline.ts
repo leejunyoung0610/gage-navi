@@ -22,6 +22,30 @@ export const STATUS_BADGES: Readonly<Record<string, string>> = {
   suspended: "휴업",
 };
 
+/** `status_label`이 없는 등록취소·전출류(`other`) 기록의 이름 (docs/40 §4.4-2 — 지금 API는 늘 이름을 준다) */
+export const OTHER_STATUS_FALLBACK = "그 밖의 상태";
+
+/**
+ * 상태 배지 글자 (docs/40 §4.4-5): 영업 중·휴업, 등록취소·전출은 응답 `status_label`(T-111 — 웹이 이름을
+ * 정하지 않는다), 폐업은 배지 없음
+ */
+export function statusBadge(
+  record: Pick<TimelineRecord, "status" | "status_label">,
+): string | null {
+  return STATUS_BADGES[record.status] ?? record.status_label ?? null;
+}
+
+/**
+ * 영업 중·휴업·폐업 밖 상태(등록취소·전출, `other`)의 이름. 그런 상태가 아니면 `null`.
+ * 연대기 범례·요약 문장과 업태별 줄이 폐업과 따로 센다(docs/40 §4.4, T-111)
+ */
+export function otherStatusName(
+  record: Pick<TimelineRecord, "status" | "status_label">,
+): string | null {
+  if (record.status === "closed" || record.status in STATUS_BADGES) return null;
+  return record.status_label ?? OTHER_STATUS_FALLBACK;
+}
+
 /** 기간의 끝 날짜: `closed_on`, 없으면 영업 중·휴업은 기준일, 그 밖은 `null`(날짜 미상) */
 export function recordEnd(record: TimelineRecord, dataAsOf: string): string | null {
   if (record.closed_on !== null) return record.closed_on;

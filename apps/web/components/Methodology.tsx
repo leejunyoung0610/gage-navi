@@ -15,6 +15,7 @@ import {
   formatStat,
   formatStatRange,
 } from "@/lib/format";
+import { kindNamesText, kindSourceNamesText } from "@/lib/kinds";
 import {
   MIN_DISPLAY_N,
   bucketOf,
@@ -134,28 +135,77 @@ export function Methodology({ data }: { data: ModelCardData }) {
   const match = data.search_match;
   return (
     <div className="space-y-10">
-      <Sources card={card} coverage={data.coverage} />
+      <Sources card={card} coverage={data.coverage} statsKinds={data.base_rate_kinds} />
       <SearchAccuracy match={match} />
       <PlaceDefinition />
       <ClosureDefinition card={card} />
       <SurgeDays card={card} />
       <Sensitivity card={card} kinds={data.base_rate_kinds} />
       <Results card={card} />
-      <Limits card={card} />
+      <Limits card={card} coverage={data.coverage} statsKinds={data.base_rate_kinds} />
       <Updates card={card} methodVersion={data.method_version} match={match} />
     </div>
   );
 }
 
-function Sources({ card, coverage }: { card: ModelCard | null; coverage: Coverage | null }) {
+/**
+ * 이력에 보이는 업종(`coverage.license_kinds`)과 통계 업종(`base_rate_kinds`) — 둘 다 서버 값(등록표)이다
+ * (docs/40 §4.9·§13.6, T-111). 응답이 없거나 예전 응답(캐시 1일)이면 빈 목록 — 업종을 지어내지 않는다
+ */
+function scopeKinds(
+  coverage: Coverage | null,
+  statsKinds: readonly LicenseKind[] | undefined,
+): { shown: readonly LicenseKind[]; stats: readonly LicenseKind[] } {
+  return { shown: coverage?.license_kinds ?? [], stats: statsKinds ?? [] };
+}
+
+/** "행정안전부 … 서울의 {n}개 업종({원천 이름})을 … 폐업률 통계에는 그중 {기준율 업종}만 써요." */
+export function sourcesText(
+  coverage: Coverage | null,
+  statsKinds: readonly LicenseKind[] | undefined,
+): string {
+  const { shown, stats } = scopeKinds(coverage, statsKinds);
+  const scope =
+    shown.length > 0
+      ? `서울의 ${formatCount(shown.length)}개 업종(${kindSourceNamesText(shown)})을`
+      : "서울 기록을";
+  const statsText = stats.length > 0 ? ` 폐업률 통계에는 그중 ${kindNamesText(stats)}만 써요.` : "";
+  return (
+    `행정안전부 지방행정 인허가 데이터 중 ${scope} 공공데이터포털에서 받아 써요. ` +
+    `영업 중인 곳과 폐업한 곳이 모두 들어 있어요.${statsText}`
+  );
+}
+
+/** 한계의 빈 기간 문장 (docs/40 §4.9 — 2026-10-19 사용자 결정 문장을 T-111에서 업종 목록에 맞게 고침) */
+export function gapLimitText(
+  coverage: Coverage | null,
+  statsKinds: readonly LicenseKind[] | undefined,
+): string {
+  const { shown, stats } = scopeKinds(coverage, statsKinds);
+  const count = shown.length > 0 ? `${formatCount(shown.length)}개 ` : "";
+  const statsText =
+    stats.length > 0 ? ` 폐업률 통계는 ${kindNamesText(stats)} 기록만으로 계산해요.` : "";
+  return (
+    `이력에는 위 ${count}업종의 인허가 기록만 있어요. ` +
+    "여기 없는 업종(옷가게·학원·사무실 등)이 있던 기간과 실제로 비어 있던 기간은 똑같이 빈 기간으로 " +
+    "보여서, 빈 기간이 그 자리가 비어 있었다는 뜻은 아니에요. " +
+    `업종을 더해 봤지만 빈 기간이 있던 층 대부분은 그대로였어요.${statsText}`
+  );
+}
+
+function Sources({
+  card,
+  coverage,
+  statsKinds,
+}: {
+  card: ModelCard | null;
+  coverage: Coverage | null;
+  statsKinds: readonly LicenseKind[] | undefined;
+}) {
   return (
     <Section id="sources" title="데이터 출처와 기준일">
       <ul className="list-disc space-y-1 pl-5">
-        <li>
-          행정안전부 지방행정 인허가 데이터 중 서울의 식품 업소 세
-          종류(일반음식점·휴게음식점·제과점영업)를 공공데이터포털에서 받아 써요. 영업 중인 곳과
-          폐업한 곳이 모두 들어 있어요.
-        </li>
+        <li>{sourcesText(coverage, statsKinds)}</li>
         <li>주소 검색은 행정안전부 도로명주소 검색 API, 지명은 국토교통부 법정동 코드를 써요.</li>
         <li>지도는 카카오 지도를 써요.</li>
       </ul>
@@ -710,7 +760,15 @@ function OutOfTime({ outOfTime }: { outOfTime: ModelCard["out_of_time"] }) {
   );
 }
 
-function Limits({ card }: { card: ModelCard | null }) {
+function Limits({
+  card,
+  coverage,
+  statsKinds,
+}: {
+  card: ModelCard | null;
+  coverage: Coverage | null;
+  statsKinds: readonly LicenseKind[] | undefined;
+}) {
   const large = card?.by_floor_scale?.large ?? null;
   const largeMany = large ? bucketOf(large.buckets, "4+") : null;
   const areaUnknown = card?.by_attribute?.area_unknown ?? null;
@@ -720,11 +778,7 @@ function Limits({ card }: { card: ModelCard | null }) {
         <li>
           데이터에는 신고된 사실만 있어요. 실제로 언제까지 영업했는지, 왜 폐업했는지는 알 수 없어요.
         </li>
-        <li>
-          식품 업소(일반음식점·휴게음식점·제과점영업) 기록만 있어서, 그 사이에 미용실·학원·사무실
-          같은 다른 업종이 있던 기간은 이력에서 빈 기간으로 보여요. 빈 기간이 그 자리가 비어
-          있었다는 뜻은 아니에요.
-        </li>
+        <li>{gapLimitText(coverage, statsKinds)}</li>
         <li>
           폐업 신고가 늦어지면 폐업일이 실제보다 늦게 적혀요. 같은 호수로 나중에 다른 가게가 영업
           신고를 한 기록을 빼 본 결과는 위 설정별 결과에 있어요.

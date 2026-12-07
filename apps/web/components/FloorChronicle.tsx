@@ -82,8 +82,11 @@ function Bars({
   );
 }
 
-/** 휴업 항목은 휴업 기록이 있을 때만 — 원천 데이터의 영업상태는 영업·폐업 두 값뿐이다(data/README) */
-function Legend({ suspended }: { suspended: boolean }) {
+/**
+ * 휴업 항목은 휴업 기록이 있을 때만 — 원천 데이터의 영업상태는 영업·폐업 두 값뿐이다(data/README).
+ * 끝 선 항목에는 그림에 있는 등록취소·전출 이름을 폐업 뒤에 붙인다(T-111)
+ */
+function Legend({ suspended, ended }: { suspended: boolean; ended: string }) {
   const sample = "relative inline-block h-3 w-6 shrink-0 rounded-sm";
   return (
     <ul aria-hidden="true" className="text-muted mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -98,7 +101,7 @@ function Legend({ suspended }: { suspended: boolean }) {
       </li>
       <li className="flex items-center gap-1.5">
         <span className={`${sample} bg-closed border-ink border-r-2`} />
-        폐업(끝 선)
+        {ended}(끝 선)
       </li>
       {suspended && (
         <li className="flex items-center gap-1.5">
@@ -132,7 +135,10 @@ export function FloorChronicle({
     `기록 ${formatCount(chart.bars.length)}건의 영업 기간 그림이에요. ` +
     `영업 중 ${formatCount(chart.counts.open)}건, ` +
     (chart.counts.suspended > 0 ? `휴업 ${formatCount(chart.counts.suspended)}건, ` : "") +
-    `폐업 ${formatCount(chart.counts.closed)}건, 폐업 처리 몰린 날 ${formatCount(chart.bulkDays.length)}일.`;
+    `폐업 ${formatCount(chart.counts.closed)}건, ` +
+    chart.others.map((o) => `${o.label} ${formatCount(o.count)}건, `).join("") +
+    `폐업 처리 몰린 날 ${formatCount(chart.bulkDays.length)}일.`;
+  const ended = ["폐업", ...chart.others.map((o) => o.label)].join("·");
   return (
     <section aria-labelledby="chronicle-title">
       <h2 id="chronicle-title" className="font-bold">
@@ -217,7 +223,7 @@ export function FloorChronicle({
           <span className="text-ink absolute top-0 right-1 text-xs">지금</span>
         </div>
       </div>
-      <Legend suspended={chart.counts.suspended > 0} />
+      <Legend suspended={chart.counts.suspended > 0} ended={ended} />
       {chart.undated > 0 && (
         <p className="text-muted mt-1 text-sm">
           날짜를 알 수 없는 기록 {formatCount(chart.undated)}건은 그림에 없어요.

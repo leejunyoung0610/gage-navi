@@ -171,6 +171,7 @@ const CARD: HomeCard = {
       without_pnu_and_no_fixed_place: 1,
       suppressed: 0,
     },
+    license_kinds: [],
   },
   byFloorScale: BY_SCALE,
   data: { snapshot_label: "2031-01", as_of: "2031-02-03" },

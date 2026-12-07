@@ -21,18 +21,18 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   if (place.kind !== "ok") return { title: "필지 가게 이력" };
   return {
     title: `${place.data.jibun_label} 가게 이력`,
-    description: `${place.data.jibun_label} 식품 업소 인허가 기록과 층별 이력이에요.`,
+    description: `${place.data.jibun_label} 인허가 기록과 층별 이력이에요.`,
   };
 }
 
-/** "이 필지에는 2026년 {월} 기준 식품 업소 인허가 기록이 없어요" (docs/40 §4.3) */
+/** "이 필지에는 2026년 {월} 기준 인허가 기록이 없어요" (docs/40 §4.3 — T-111에서 "식품 업소"를 뺐다) */
 async function NoHistory() {
   const month = await fetchSnapshotMonth();
   const basis = month ? `${month.slice(0, 4)}년 ${Number(month.slice(5, 7))}월 기준 ` : "";
   return (
     <main className="max-w-page mx-auto px-4 py-8">
       <h1 className="text-xl font-bold">필지 가게 이력</h1>
-      <p className="mt-4">이 필지에는 {basis}식품 업소 인허가 기록이 없어요.</p>
+      <p className="mt-4">이 필지에는 {basis}인허가 기록이 없어요.</p>
       <Link href="/" className="min-h-touch mt-2 inline-flex items-center underline">
         다른 주소 찾기
       </Link>

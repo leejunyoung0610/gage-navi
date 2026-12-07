@@ -45,7 +45,14 @@ export function registryKinds(): LicenseKind[] {
   const groups = new Map(
     all
       .filter((table) => table.section === "group")
-      .map(({ values }) => [values.code!, { code: values.code!, name: values.name! }]),
+      .map(({ values }) => [
+        values.code!,
+        {
+          code: values.code!,
+          name: values.name!,
+          shape: values.shape! as LicenseKind["group"]["shape"],
+        },
+      ]),
   );
   return all
     .filter((table) => table.section === "kind")

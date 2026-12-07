@@ -6,11 +6,13 @@ import { BaseRateCard } from "@/components/BaseRateCard";
 import { CorrectionButton, CorrectionProvider } from "@/components/CorrectionSheet";
 import { FloorBizCounts } from "@/components/FloorBizCounts";
 import { FloorChronicle } from "@/components/FloorChronicle";
+import { FloorKinds } from "@/components/FloorKinds";
 import { FloorTimeline } from "@/components/FloorTimeline";
 import { HelpfulPrompt } from "@/components/HelpfulPrompt";
 import { PlaceNotices } from "@/components/PlaceNotices";
 import { daysToMonths, formatCount, formatFloor, formatMonths } from "@/lib/format";
 import { isIndexableFloor, pageRobots } from "@/lib/indexing";
+import { baseRateBasis } from "@/lib/kinds";
 import { fetchFloor, type FloorData } from "@/lib/place";
 import { shareMetadata } from "@/lib/share";
 import { FLOOR_INITIAL_COUNT, recentFirst } from "@/lib/timeline";
@@ -38,7 +40,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   return {
     ...shareMetadata({
       title: `${where} 가게 이력`,
-      description: `${where}의 식품 업소 인허가 기록 ${count}건과 영업 기간이에요.`,
+      // 기록 수에 식품 밖 업종도 들어 있어 "식품 업소"를 쓰지 않는다 (T-111)
+      description: `${where}의 인허가 기록 ${count}건과 영업 기간이에요.`,
       image: "floor",
     }),
     // 기록(숨김 제외) 2건 이상인 층만 색인 허용 (docs/40 §9)
@@ -54,7 +57,7 @@ export default async function FloorPage({ params }: { params: Params }) {
     return (
       <main className="max-w-page mx-auto px-4 py-8">
         <h1 className="text-xl font-bold">층 가게 이력</h1>
-        <p className="mt-4">이 층에는 식품 업소 인허가 기록이 없어요.</p>
+        <p className="mt-4">이 층에는 인허가 기록이 없어요.</p>
         <Link
           href={`/place/${pnu}`}
           className="min-h-touch mt-2 inline-flex items-center underline"
@@ -82,8 +85,15 @@ export default async function FloorPage({ params }: { params: Params }) {
           </Link>
         </header>
         <SummaryChips data={data} />
-        <FloorChronicle history={data.history} dataAsOf={dataAsOf} />
-        <BaseRateCard baseRate={data.base_rate} />
+        <div className="space-y-3">
+          <FloorChronicle history={data.history} dataAsOf={dataAsOf} />
+          <FloorKinds history={data.history} licenseKinds={data.license_kinds} />
+        </div>
+        {/* 기준율 그룹 기록이 없는 층은 카드 대신 숨김 문구 (docs/40 §4.4-3, T-111) */}
+        <BaseRateCard
+          baseRate={data.base_rate}
+          basis={baseRateBasis(data.history, data.base_rate_kinds)}
+        />
         <PlaceNotices notices={data.notices} pnu={data.pnu} />
         <FloorBizCounts records={data.history} />
         <section aria-labelledby="timeline-title" className="space-y-2">
