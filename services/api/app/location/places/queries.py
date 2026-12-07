@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app.core.db import DISPLAY_TZ, get_engine
 from app.core.snapshot import AS_OF_SQL, current_card_sql
 from app.location.history.build import SINCE
+from app.location.kinds import DISPLAY_ONLY, FOOD3, base_rate_kinds, registry
 from app.location.places.build import SEOUL_SCOPE, FloorScale, RateRow, Record
 
 QUERY_TIMEOUT_SECONDS = 5.0
@@ -47,14 +48,19 @@ SELECT record_count, records_since_2005, open_now_count, median_closed_tenure_da
 FROM floor_summary WHERE pnu = :pnu AND floor = :floor
 """
 
-# 이력에 보이는 기록 `H`: 고정된 자리가 있고 숨김 처리되지 않은 기록 (docs/10 §7.1)
+# 이력에 보이는 기록 `H`: 고정된 자리가 있고 숨김 처리되지 않은 기록 (docs/10 §7.1) — 모든 종류.
+# 급증일 설명은 그 기록 종류의 셈 묶음 행(docs/10 §5): 종류 → 셈 묶음은 등록표에서 만들어 넘기고,
+# 등록표에 없는 종류는 `display_only`(`Registry.count_group`과 같다)
 _VISIBLE = """
 SELECT r.id, r.name, r.license_type, r.biz_category, r.opened_on, r.closed_on, r.status,
        r.ho_list, r.bulk_closure, r.stale_suspect, r.floor,
-       s.jurisdiction_label, s.closure_count
+       s.jurisdiction_label, s.closure_count, r.status_raw
 FROM license_record r
+LEFT JOIN unnest(CAST(:kind_codes AS text[]), CAST(:kind_groups AS text[])) AS g(code, count_group)
+  ON g.code = r.license_type
 LEFT JOIN closure_surge_day s
-  ON r.bulk_closure AND s.jurisdiction_code = r.jurisdiction_code AND s.closed_on = r.closed_on
+  ON r.bulk_closure AND s.count_group = coalesce(g.count_group, :no_group)
+  AND s.jurisdiction_code = r.jurisdiction_code AND s.closed_on = r.closed_on
 WHERE r.pnu = :pnu AND NOT r.no_fixed_place
   AND NOT EXISTS (SELECT 1 FROM record_suppression x WHERE x.record_id = r.id)
   AND {floor_condition}
@@ -62,10 +68,12 @@ ORDER BY r.opened_on NULLS LAST, r.id
 """
 
 # 화면의 "이 층의 현재 과거 폐업 횟수": `F`에서 급증일 폐업과 숨김 기록을 뺀 폐업 수
-# (docs/10 §7.2). 화면 이력과 같은 기록만 센다. 기준율 통계(`F`)는 숨김 기록을 포함한다
+# (docs/10 §7.2). 화면 이력과 같은 기록만 센다. 기준율 통계(`F`)는 숨김 기록을 포함한다.
+# `F`는 기준율 그룹(카드의 `license_group`) 기록이다 — 표시 전용 종류는 세지 않는다(docs/10 §7.0)
 _PRIOR_NOW = """
 SELECT count(*) FROM license_record r
 WHERE r.pnu = :pnu AND r.floor = :floor AND NOT r.no_fixed_place
+  AND r.license_type = ANY(:kinds)
   AND r.status = 'closed' AND NOT r.bulk_closure AND r.closed_on <= :as_of
   AND NOT EXISTS (SELECT 1 FROM record_suppression x WHERE x.record_id = r.id)
 """
@@ -85,11 +93,26 @@ _LATEST_CARD = current_card_sql("snapshot_label, method_version, payload -> 'by_
 _RATES = """
 SELECT scope_code, prior_bucket, n, rate, ci_low, ci_high FROM base_rate
 WHERE snapshot_label = :snapshot_label AND method_version = :method_version
-  AND license_group = 'food3' AND floor_scale = :floor_scale
+  AND license_group = :license_group AND floor_scale = :floor_scale
   AND scope_code = ANY(:scopes) AND prior_bucket = ANY(:buckets)
 """
 
 _SIGUNGU_LABEL = "SELECT sigungu FROM legal_dong WHERE code = :code"
+
+
+# 층 화면 기준율 카드의 그룹 (`base_rate.license_group` — `jobs.compute_base_rates`가 쓰는 값)
+BASE_RATE_GROUP = FOOD3
+
+
+def _count_group_params() -> dict[str, Any]:
+    """종류 → 셈 묶음 (등록표, docs/10 §5). SQL `unnest` 인자."""
+    current = registry()
+    codes = list(current.codes())
+    return {
+        "kind_codes": codes,
+        "kind_groups": [current.count_group(code) for code in codes],
+        "no_group": DISPLAY_ONLY,
+    }
 
 
 @dataclass(frozen=True)
@@ -171,6 +194,7 @@ class PlaceReader:
         """`floor`가 None이면 층을 알 수 없는 기록, 아니면 그 층의 기록."""
         condition = "r.floor IS NULL" if floor is None else "r.floor = :floor"
         params: dict[str, Any] = {"pnu": pnu} if floor is None else {"pnu": pnu, "floor": floor}
+        params |= _count_group_params()
         rows = await self._conn.execute(text(_VISIBLE.format(floor_condition=condition)), params)
         return [
             Record(
@@ -187,12 +211,13 @@ class PlaceReader:
                 floor=r[10],
                 surge_label=r[11],
                 surge_count=None if r[12] is None else int(r[12]),
+                status_raw=str(r[13]),
             )
             for r in rows
         ]
 
     async def prior_closures_now(self, pnu: str, floor: str, as_of: date) -> int:
-        params = {"pnu": pnu, "floor": floor, "as_of": as_of}
+        params = {"pnu": pnu, "floor": floor, "as_of": as_of, "kinds": list(base_rate_kinds())}
         return int((await self._conn.execute(text(_PRIOR_NOW), params)).scalar_one())
 
     async def pre_2005_floorless(self, pnu: str) -> bool:
@@ -210,6 +235,7 @@ class PlaceReader:
             "snapshot_label": card.snapshot_label,
             "method_version": card.method_version,
             "floor_scale": scale,
+            "license_group": BASE_RATE_GROUP,
             "scopes": sorted({SEOUL_SCOPE, sigungu_code}),
             "buckets": sorted({bucket, "0"}),
         }

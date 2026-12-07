@@ -9,8 +9,10 @@
   정규화가 `None`으로 읽는다(ADR-003)
 - 내부 컬럼 밖의 컬럼(전화번호 등)은 옮기지 않는다(AGENTS.md §2.7 — 전화번호는 `license_raw`에만)
 
-DB를 쓰지 않는다. T-111 전에는 새 종류를 DB에 적재하지 않으므로(ADR-033 통계 범위 가드) 시험·측정은
-파일을 이 모듈로 읽어 `normalize()`에 넣는다.
+DB를 쓰지 않는다. 파일 실측·시험은 파일을 이 모듈로 읽어 `normalize()`에 넣고, DB 정규화
+(`normalize/job.py`)는 `license_raw.payload`(원문 컬럼명 그대로)를 같은 `column_plan`으로
+읽는다(T-111). `관리번호`는 원문 그대로 둔다 — 내부 키는 `normalize()`가 등록표로 만든다
+(`LicenseKind.record_key`).
 """
 
 import csv

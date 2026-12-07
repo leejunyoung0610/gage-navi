@@ -35,8 +35,9 @@ router = APIRouter(tags=["places"])
 CACHE_CONTROL = "public, max-age=300"  # docs/30 §1 "캐시"
 PNU_PATTERN = re.compile(r"\d{19}")
 FLOOR_PATTERN = re.compile(r"B[1-9]|[1-9]\d?|RF")  # 층 파서가 내는 값 (docs/10 §3)
-NO_HISTORY_MESSAGE = "이 필지에는 식품 업소 인허가 기록이 없어요."
-NO_FLOOR_MESSAGE = "이 층에는 식품 업소 인허가 기록이 없어요."
+# 식품 밖 종류도 적재하므로(T-111) "식품 업소"를 쓰지 않는다 (docs/30 §1·§2)
+NO_HISTORY_MESSAGE = "이 필지에는 인허가 기록이 없어요."
+NO_FLOOR_MESSAGE = "이 층에는 인허가 기록이 없어요."
 UNAVAILABLE_MESSAGE = "서비스에 일시적인 문제가 있어요. 잠시 후 다시 시도해 주세요."
 ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
     404: {"model": ErrorResponse},
@@ -59,6 +60,8 @@ class PlaceRecord(BaseModel):
     opened_on: date | None
     closed_on: date | None
     status: str
+    # `other`(등록취소·전출)의 화면 이름, 그 밖의 상태는 null (docs/30 §2, docs/03 D1.1 — T-111)
+    status_label: str | None
     tenure_days: int | None
     ho_list: list[str]
     bulk_closure: bool
@@ -230,6 +233,7 @@ def _record_fields(record: Record, as_of: date) -> dict[str, object]:
         "opened_on": record.opened_on,
         "closed_on": record.closed_on,
         "status": record.status,
+        "status_label": build.status_label(record),
         "tenure_days": build.tenure_days(record, as_of),
         "ho_list": list(record.ho_list),
         "bulk_closure": record.bulk_closure,

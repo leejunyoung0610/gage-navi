@@ -112,7 +112,7 @@ def build_validation(
 
     checks["DV9"] = {
         "result": RECORDED,
-        "surge_cells": surge_cells,  # 식품 3종 합산으로 탐지한 (관할, 날짜) 수
+        "surge_cells": surge_cells,  # 이 종류의 셈 묶음에서 탐지한 (관할, 날짜) 수 (docs/10 §5)
         "surge_dates": surge_dates,
         "records": stat.surge_records,  # 이 종류의 기록 중 표시된 것
     }

@@ -1,9 +1,15 @@
 """층 이력 요약과 과거 폐업 횟수 계산 (docs/10 §7.1·§7.2). 순수 계산만 한다.
 
 입력 `records`의 열: `id, pnu, floor, status, opened_on, closed_on, bulk_closure,
-no_fixed_place, suppressed, road_addr, geom_ewkt` (`pnu`가 있는 기록).
+no_fixed_place, suppressed, road_addr, geom_ewkt` (`pnu`가 있는 기록). 기준율 그룹 기록만 고르는
+인자(`base_rate_kinds`)를 줄 때는 `license_type`도.
+
+표시와 통계의 범위(docs/10 §7.0, T-111): 화면 이력(`parcel`, `floor_summary`의 표시 값)은 모든 종류,
+통계(`record_prior`, 화면 층 규모 `floor_summary.max_concurrent`)는 기준율 그룹 기록만이다.
+`base_rate_kinds`가 `None`이면 입력 전체를 기준율 그룹 기록으로 본다(식품 3종만 있던 때와 같다).
 """
 
+from collections.abc import Collection
 from datetime import date
 from typing import Any
 
@@ -38,8 +44,22 @@ def visible(records: pd.DataFrame) -> pd.DataFrame:
 
 
 def statistical(records: pd.DataFrame) -> pd.DataFrame:
-    """통계의 층키 기록 집합 `F`: 층이 있고 고정된 자리가 있는 기록 (숨김 기록 포함)."""
+    """통계의 층키 기록 집합 `F`: 층이 있고 고정된 자리가 있는 기록 (숨김 기록 포함).
+
+    입력은 기준율 그룹 기록이어야 한다(`base_rate_records`, docs/10 §7.0).
+    """
     return records[records["floor"].notna() & ~records["no_fixed_place"].astype(bool)]
+
+
+def base_rate_records(
+    records: pd.DataFrame, base_rate_kinds: Collection[str] | None
+) -> pd.DataFrame:
+    """기준율 그룹 기록 `G` (docs/10 §7.0): 종류가 `base_rate_kinds`에 있는 기록.
+
+    `None`이면 전부."""
+    if base_rate_kinds is None:
+        return records
+    return records[records["license_type"].isin(list(base_rate_kinds))]
 
 
 def prior_closures(
@@ -160,9 +180,14 @@ def scale_of(count: "pd.Series[int]") -> "pd.Series[str]":
     return pd.Series(scale, index=count.index, dtype=object)
 
 
-def build_record_prior(records: pd.DataFrame, as_of: date) -> pd.DataFrame:
-    """`record_prior` 행: `record_id`, 과거 폐업 횟수 두 값, 개업일까지의 동시 영업 최대 점포 수."""
-    floor_records = statistical(records)
+def build_record_prior(
+    records: pd.DataFrame, as_of: date, base_rate_kinds: Collection[str] | None = None
+) -> pd.DataFrame:
+    """`record_prior` 행: `record_id`, 과거 폐업 횟수 두 값, 개업일까지의 동시 영업 최대 점포 수.
+
+    통계 값이라 기준율 그룹 기록(`F`)만 쓴다 — 표시 전용 종류의 기록은 행이 없고 세지도 않는다.
+    """
+    floor_records = statistical(base_rate_records(records, base_rate_kinds))
     with_surge = prior_closures(floor_records)
     without_surge = prior_closures(floor_records, floor_records["bulk_closure"].astype(bool))
     return pd.DataFrame(
@@ -198,8 +223,14 @@ def _round_half_up(values: "pd.Series[float]") -> npt.NDArray[np.float64]:
     return np.floor(values.to_numpy(dtype=np.float64) + 0.5)
 
 
-def build_floor_summary(records: pd.DataFrame, as_of: date) -> pd.DataFrame:
-    """`floor_summary` 행. 이력에 보이는 기록 중 층이 있는 것으로 만든다."""
+def build_floor_summary(
+    records: pd.DataFrame, as_of: date, base_rate_kinds: Collection[str] | None = None
+) -> pd.DataFrame:
+    """`floor_summary` 행. 이력에 보이는 기록 중 층이 있는 것으로 만든다.
+
+    `max_concurrent`(화면 기준율 카드의 층 규모)만 기준율 그룹 기록으로 센다. 그 층에 기준율 그룹
+    기록이 없으면 1이다(docs/10 §7.0·§7.1). 나머지 값은 모든 종류다.
+    """
     floor_records = visible(records)
     floor_records = floor_records[floor_records["floor"].notna()]
     keys = [floor_records["pnu"], floor_records["floor"]]
@@ -220,7 +251,13 @@ def build_floor_summary(records: pd.DataFrame, as_of: date) -> pd.DataFrame:
     summary["median_closed_tenure_days"] = _round_half_up(summary["median_closed_tenure_days"])
     concurrent = _has_concurrent(floor_records, as_of)
     summary["has_concurrent"] = concurrent.reindex(summary.index, fill_value=False)
-    summary["max_concurrent"] = max_concurrent(floor_records, as_of).groupby(keys).first()
+    group_records = base_rate_records(floor_records, base_rate_kinds)
+    if group_records.empty:
+        summary["max_concurrent"] = 1
+    else:
+        group_keys = [group_records["pnu"], group_records["floor"]]
+        scale = max_concurrent(group_records, as_of).groupby(group_keys).first()
+        summary["max_concurrent"] = scale.reindex(summary.index, fill_value=1).astype(int)
     summary["method_version"] = METHOD_VERSION
     return summary.rename_axis(["pnu", "floor"]).reset_index()
 
