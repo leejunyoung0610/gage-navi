@@ -120,6 +120,47 @@ def test_refresh_window_keeps_previous_card_until_new_one_exists(engine: AsyncEn
     assert asyncio.run(_current(engine)) == (date(2026, 12, 2), "2026-10")
 
 
+# 기준율 그룹이 없는 가상 예시 종류 (DB 등록표 사본에만 — 표시 전용)
+DISPLAY_KIND = (
+    "INSERT INTO license_kind (code, name, group_code, active) "
+    "VALUES ('virtual_kind', '가상 예시 종류', 'food', true) ON CONFLICT (code) DO NOTHING",
+    {},
+)
+
+
+def _display_snapshot(updated: datetime) -> tuple[str, dict[str, object]]:
+    return (
+        "INSERT INTO data_snapshot (source, license_type, row_count, status, source_updated_max) "
+        "VALUES ('license_file', 'virtual_kind', 1, 'validated', :u)",
+        {"u": updated},
+    )
+
+
+def test_lagging_display_kind_does_not_pull_as_of_or_card_back(engine: AsyncEngine) -> None:
+    """표시 전용 종류의 현재 스냅샷이 앞 달이어도(검증 실패로 지난 값을 둔 달 등) 기준일·카드 달은
+    기준율 그룹 종류의 현재 스냅샷으로 정한다 (T-140 — 구현 중 정함, 사용자 확인 필요)."""
+    oct_card = _card_payload("2026-10", date(2026, 10, 7))
+    dec_card = _card_payload("2026-12", date(2026, 12, 2))
+    asyncio.run(
+        _run(
+            engine,
+            DISPLAY_KIND,
+            _display_snapshot(OCT),
+            *_snapshot_rows(OCT),
+            _card("2026-10", oct_card),
+            *_snapshot_rows(DEC),
+            _card("2026-12", dec_card),
+        )
+    )
+    assert asyncio.run(_current(engine)) == (date(2026, 12, 2), "2026-12")
+
+
+def test_display_kind_alone_falls_back_to_all_kinds(engine: AsyncEngine) -> None:
+    """기준율 그룹 종류의 현재 스냅샷이 없으면(표시 전용 종류만 있는 DB) 모든 종류로 정한다."""
+    asyncio.run(_run(engine, DISPLAY_KIND, _display_snapshot(OCT)))
+    assert asyncio.run(_current(engine)) == (date(2026, 10, 7), None)
+
+
 def test_no_validated_snapshot_means_no_current_card(engine: AsyncEngine) -> None:
     oct_card = _card_payload("2026-10", date(2026, 10, 7))
     asyncio.run(_run(engine, (UPSERT_CARD, {"label": "2026-10", "payload": oct_card})))
