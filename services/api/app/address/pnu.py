@@ -9,6 +9,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from app.address.jurisdiction import SEOUL_SIGUNGU
+from app.address.sido import SIDO_NAMES, other_sido_names
 
 FAIL_REGEX_MISMATCH = "regex_mismatch"
 FAIL_DONG_NOT_FOUND = "dong_not_found"
@@ -29,7 +30,9 @@ _DONG = r"[가-힣]+(?:\d+가|\d*동|로)"
 _DONG_SHAPE = re.compile(_DONG)
 # 긴 이름부터 — 같은 글자로 시작하는 짧은 이름이 먼저 잡히지 않게
 _SIGUNGU_NAMES = "|".join(sorted(SEOUL_SIGUNGU, key=lambda name: (-len(name), name)))
-_LEGACY_SIDO = r"(?:(?P<sido>서울특별시|서울시|서울)\s*)?"
+# `서울특별시`·`서울시`·`서울` (긴 이름부터)
+_SIDO_FORMS = "|".join(sorted(SIDO_NAMES[SIDO], key=lambda name: (-len(name), name)))
+_LEGACY_SIDO = rf"(?:(?P<sido>{_SIDO_FORMS})\s*)?"
 _LEGACY_SIGUNGU = rf"(?:(?P<sigungu>{_SIGUNGU_NAMES})\s*)?"
 _LEGACY = re.compile(
     rf"^{_LEGACY_SIDO}{_LEGACY_SIGUNGU}"
@@ -39,7 +42,26 @@ _LEGACY = re.compile(
     r"(?P<san>산\s*)?(?P<main>\d+)(?!\d)(?:-(?P<sub>\d+)|(?!\s*호))(?P<tail>.*)$"
 )
 # 서울 행 판정(docs/10 §1.1)에 쓰는 머리. 동 이름 뒤는 한글이 아니어야 한다(`산` + 숫자는 된다)
-_LEGACY_HEAD = re.compile(rf"^{_LEGACY_SIDO}{_LEGACY_SIGUNGU}{_DONG}(?=$|[^가-힣]|산\s*\d)")
+_LEGACY_HEAD = re.compile(
+    rf"^{_LEGACY_SIDO}{_LEGACY_SIGUNGU}(?P<dong>{_DONG})(?=$|[^가-힣]|산\s*\d)"
+)
+# 서울 밖 시도 이름 (T-139, docs/10 §1.1) — 긴 이름부터
+_OTHER_SIDO = other_sido_names(SIDO)
+
+
+def _starts_with_other_sido(match: re.Match[str]) -> bool:
+    """옛 표기 머리가 시도·구 없이 서울 밖 시도 이름 + 법정동 모양 이름으로 시작한다 (T-139).
+
+    `경기도고양시덕양구화정동` = `경기도` + `고양시덕양구화정동` — 붙여 쓴 서울 밖 주소다. 종로구
+    법정동 `세종로`는 `세종` 뒤의 `로`가 법정동 모양이 아니라 해당하지 않는다(docs/10 §1.1).
+    """
+    if match["sido"] is not None or match["sigungu"] is not None:
+        return False
+    dong = match["dong"]
+    return any(
+        dong.startswith(name) and _DONG_SHAPE.fullmatch(dong, len(name)) is not None
+        for name in _OTHER_SIDO
+    )
 
 
 @dataclass(frozen=True)
@@ -106,8 +128,10 @@ def parse_jibun(addr: str | None, fallback_sigungu: str | None = None) -> JibunP
     """지번주소를 나눈다. 읽지 못하거나 본번·부번이 4자리를 넘으면 `None`.
 
     `fallback_sigungu`: 주소에 구가 없을 때 쓸 구(관할 코드의 구 — `jurisdiction_sigungu`).
-    표준 정규식에 맞고 동 자리가 법정동 모양이면 그대로 쓰고, 아니면 옛 표기 규칙으로 다시
-    읽는다(docs/10 §2.1). 표준 정규식으로 읽히는 주소의 결과는 T-138 전과 같다.
+    표준 정규식에 맞고 동 자리가 법정동 모양이면 그 결과를 그대로 쓴다(T-138 전과 같다). 표준
+    정규식에 맞지 않거나, 맞아도 동 자리가 법정동 모양이 아니면 옛 표기 규칙으로 다시 읽는다 —
+    그래서 `종로5가182-4 3층`처럼 표준 정규식에 맞던 주소도 결과가 달라질 수 있다. 옛 표기로도 읽지
+    못하면 표준 정규식의 결과(있으면)를 쓴다(docs/10 §2.1).
     """
     if addr is None:
         return None
@@ -116,6 +140,8 @@ def parse_jibun(addr: str | None, fallback_sigungu: str | None = None) -> JibunP
     if standard is not None and _DONG_SHAPE.fullmatch(standard["dong"]):
         return _parts(standard, standard["sigungu"])
     legacy = _LEGACY.match(text)
+    if legacy is not None and _starts_with_other_sido(legacy):
+        legacy = None  # 서울 밖 시도 이름을 붙여 쓴 주소 (T-139, docs/10 §2.1)
     # 시도가 없으면 관할 구를 알아야 서울 주소로 읽는다 — 구가 적혀 있어도(`중구`·`강서구`는 다른
     # 시도에도 있다). 서울 행 판정(`is_seoul_address`)과 같은 조건
     if legacy is not None and (legacy["sido"] is not None or fallback_sigungu is not None):
@@ -152,15 +178,17 @@ def is_seoul_address(jibun: str, road: str, fallback_sigungu: str | None) -> boo
 
     두 주소 중 하나가 `서울특별시`로 시작하면 서울. 아니면 도로명주소가 비었고 지번주소가 옛 표기의
     머리(시도·구는 없어도 된다 + 법정동 모양 이름)로 시작할 때 서울이다 — 시도가 없으면 관할 코드의
-    구(`fallback_sigungu`)가 있어야 한다. 번지가 없거나 동 이름이 법정동이 아니어도 서울 행이다
-    (PNU 실패로 센다).
+    구(`fallback_sigungu`)가 있어야 하고, 서울 밖 시도 이름을 붙여 쓴 머리가 아니어야 한다(T-139).
+    번지가 없거나 동 이름이 법정동이 아니어도 서울 행이다(PNU 실패로 센다).
     """
     if jibun.startswith(SIDO) or road.startswith(SIDO):
         return True
     if road.strip():
         return False
     head = _LEGACY_HEAD.match(_WHITESPACE.sub(" ", jibun).strip())
-    return head is not None and (head["sido"] is not None or fallback_sigungu is not None)
+    if head is None or _starts_with_other_sido(head):
+        return False
+    return head["sido"] is not None or fallback_sigungu is not None
 
 
 def _format_pnu(code: str, parts: JibunParts) -> str:
