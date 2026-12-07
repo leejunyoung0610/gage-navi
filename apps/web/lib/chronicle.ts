@@ -2,7 +2,7 @@
  * 층 연대기 그림의 배치 (docs/40 §4.4-2, T-108). 층 이력 응답을 그대로 쓰고 새 집계를 하지 않는다.
  * 위치는 축 위의 비율(0~1)이다 — 화면 폭과 상관없이 같은 배치가 된다.
  */
-import { recordEnd, type TimelineRecord } from "@/lib/timeline";
+import { otherStatusName, recordEnd, type TimelineRecord } from "@/lib/timeline";
 
 export type BarKind = "open" | "suspended" | "closed";
 
@@ -23,7 +23,13 @@ export interface Chronicle {
   gaps: { from: number; to: number }[];
   /** 개업일 미상이거나 끝이 날짜 미상이라 그리지 않은 기록 수 */
   undated: number;
+  /** 그린 막대의 상태별 수. `closed`는 폐업(`status = 'closed'`)만이다 */
   counts: Record<BarKind, number>;
+  /**
+   * 폐업 모양으로 그렸지만 폐업이 아닌 상태(등록취소·전출 — T-111)의 이름별 수, 이력 순서.
+   * 이름은 응답 `status_label`이다(docs/40 §4.4-2)
+   */
+  others: { label: string; count: number }[];
 }
 
 /** 빈 기간으로 그리는 최소 길이(일) */
@@ -98,9 +104,12 @@ export function buildChronicle(
   }
 
   const counts: Record<BarKind, number> = { open: 0, suspended: 0, closed: 0 };
+  const others = new Map<string, number>();
   const bars = dated.map(({ record, start, end }, index) => {
     const kind = barKind(record.status);
-    counts[kind] += 1;
+    const other = otherStatusName(record);
+    if (other === null) counts[kind] += 1;
+    else others.set(other, (others.get(other) ?? 0) + 1);
     return {
       recordId: record.record_id,
       kind,
@@ -137,6 +146,7 @@ export function buildChronicle(
     gaps,
     undated: history.length - dated.length,
     counts,
+    others: [...others].map(([label, count]) => ({ label, count })),
   };
 }
 

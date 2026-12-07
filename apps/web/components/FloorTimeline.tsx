@@ -2,9 +2,11 @@
 
 import { useMemo, useState } from "react";
 
+import { GroupBadge } from "@/components/GroupMark";
 import { formatCount } from "@/lib/format";
+import { groupCount, kindMap, type KindGroup } from "@/lib/kinds";
 import { hoMarks, type HoGroup, type HoMark, type LicenseKind } from "@/lib/place";
-import { INITIAL_COUNT, recordPeriod, STATUS_BADGES, type TimelineRecord } from "@/lib/timeline";
+import { INITIAL_COUNT, recordPeriod, statusBadge, type TimelineRecord } from "@/lib/timeline";
 
 export type { TimelineRecord } from "@/lib/timeline";
 
@@ -51,17 +53,21 @@ function Item({
   record,
   marks,
   kindLabel,
+  group,
   dataAsOf,
 }: {
   record: TimelineRecord;
   marks: HoMark[];
   kindLabel: string | null;
+  /** 업종 그룹 배지 — 목록이 그룹 둘 이상에 걸칠 때만(docs/40 §4.4-5, T-111) */
+  group: KindGroup | null;
   dataAsOf: string;
 }) {
   const { text, length } = recordPeriod(record, dataAsOf);
   // 업태가 없으면 업종 화면 이름(서버 값, docs/40 §4.4-5 · T-132). 목록에 없는 종류면 비운다
   const category = record.biz_category ?? kindLabel;
-  const statusBadge = STATUS_BADGES[record.status];
+  // 영업 중·휴업, 등록취소·전출은 응답 이름(T-111), 폐업은 배지 없음
+  const badge = statusBadge(record);
   const bulk = bulkNote(record);
   return (
     <li className="border-line relative border-l-2 pb-4 pl-4">
@@ -70,14 +76,21 @@ function Item({
         className="bg-brand absolute top-2 -left-[5px] h-2 w-2 rounded-full"
       />
       <p className="font-bold break-words">{record.name}</p>
-      {category && <p className="text-muted text-sm">{category}</p>}
+      {(group || category) && (
+        <p className="text-muted flex flex-wrap items-center gap-x-1.5 text-sm">
+          {group && <GroupBadge group={group} />}
+          {/* 화면 읽기 프로그램이 그룹 이름과 업태를 붙여 읽지 않게(플렉스라 보이는 간격은 같다) */}
+          {group && category && " "}
+          {category && <span>{category}</span>}
+        </p>
+      )}
       <p className="text-sm">
         {text}
         {length && <span className="text-muted"> · {length}</span>}
       </p>
-      {(statusBadge || record.bulk_closure || record.stale_suspect) && (
+      {(badge || record.bulk_closure || record.stale_suspect) && (
         <div className="mt-1 flex flex-wrap gap-1">
-          {statusBadge && <Badge>{statusBadge}</Badge>}
+          {badge && <Badge>{badge}</Badge>}
           {record.bulk_closure && <Badge>{TEXT.bulk}</Badge>}
           {record.stale_suspect && <Badge>{TEXT.stale}</Badge>}
         </div>
@@ -115,10 +128,9 @@ export function FloorTimeline({
 }) {
   const [expanded, setExpanded] = useState(false);
   const marks = useMemo(() => hoMarks(hoGroups), [hoGroups]);
-  const kindLabels = useMemo(
-    () => new Map((licenseKinds ?? []).map((kind) => [kind.code, kind.label])),
-    [licenseKinds],
-  );
+  const kinds = useMemo(() => kindMap(licenseKinds), [licenseKinds]);
+  // 그룹 배지는 전체 목록이 그룹 둘 이상에 걸칠 때만 — 펼쳐도 바뀌지 않는다
+  const showGroups = useMemo(() => groupCount(history, licenseKinds) >= 2, [history, licenseKinds]);
   const shown = expanded ? history : history.slice(0, initialCount);
   return (
     <div>
@@ -128,7 +140,8 @@ export function FloorTimeline({
             key={record.record_id}
             record={record}
             marks={marks.get(record.record_id) ?? []}
-            kindLabel={kindLabels.get(record.license_type) ?? null}
+            kindLabel={kinds.get(record.license_type)?.label ?? null}
+            group={showGroups ? (kinds.get(record.license_type)?.group ?? null) : null}
             dataAsOf={dataAsOf}
           />
         ))}

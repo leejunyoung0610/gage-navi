@@ -15,7 +15,7 @@ export const SITE_TAGLINE = "도장 찍기 전에 보는 자리 이력";
 export const HOME_TITLE = `${SITE_NAME}: ${SITE_TAGLINE}`;
 
 export const HOME_DESCRIPTION =
-  "서울 식품 업소 인허가 공공데이터로 그 층의 가게 이력과, 비슷한 이력의 자리에서 새로 연 가게가 3년 안에 문을 닫은 비율을 보여 드려요.";
+  "서울 인허가 공공데이터로 그 층의 가게 이력과, 비슷한 이력의 자리에서 새로 연 가게가 3년 안에 문을 닫은 비율을 보여 드려요.";
 
 /** 정적 OG 이미지 (1200×630, `public/og`) */
 export const OG_IMAGES = {

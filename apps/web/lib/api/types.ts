@@ -778,6 +778,8 @@ export interface components {
              */
             data_as_of: string;
             record_breakdown: components["schemas"]["RecordBreakdown"];
+            /** License Kinds */
+            license_kinds: components["schemas"]["LicenseKindOut"][];
         };
         /** CreatedMeta */
         CreatedMeta: {
@@ -899,6 +901,8 @@ export interface components {
             ho_groups: components["schemas"]["HoGroup"][];
             /** License Kinds */
             license_kinds: components["schemas"]["LicenseKindOut"][];
+            /** Base Rate Kinds */
+            base_rate_kinds: components["schemas"]["LicenseKindOut"][];
             base_rate: components["schemas"]["BaseRate"] | null;
             /** Notices */
             notices: string[];
@@ -1018,12 +1022,19 @@ export interface components {
         /**
          * KindGroupOut
          * @description 업종 그룹 — 화면에서 업종을 묶어 보여 줄 단위 (docs/40 §13.3).
+         *
+         *     `shape`: 화면이 그룹 이름 앞에 그리는 모양(`kinds.GROUP_SHAPES`, 그룹마다 다르다 — T-111).
          */
         KindGroupOut: {
             /** Code */
             code: string;
             /** Name */
             name: string;
+            /**
+             * Shape
+             * @enum {string}
+             */
+            shape: "circle" | "triangle" | "square" | "diamond" | "star";
         };
         /**
          * LicenseKindOut

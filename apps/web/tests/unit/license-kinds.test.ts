@@ -10,8 +10,9 @@
  * - `lib/api/types.ts`: OpenAPI 생성물(손으로 고치지 않는다). 사전 등록한 `LicenseTypeOut`의 필드
  *   이름이 종류 코드다
  * - `tests/`: 테스트 고정값은 응답 모양을 흉내 내려고 코드를 쓴다
- * - 업종 이름 글자("일반음식점" 등): 데이터 범위를 말하는 문장(홈 데이터 규모, 방법론 출처·한계)에
- *   남아 있다 — 등록표에서 만든 문구로 바꾸는 것은 T-111(docs/40 §13.6)
+ * - 업종 이름 글자("일반음식점" 등): T-111(docs/40 §13.6)에서 범위 문장(홈 데이터 규모, 방법론 출처·한계)을
+ *   응답 값(`coverage.license_kinds`·`base_rate_kinds`)으로 바꿨다. 남은 고정 문구는 기준율 카드 숨김 문구
+ *   ("음식점 기록이 없어" — 2026-12-08 사용자 결정 문구)와 방법론 W0 정의 문장(과거 측정의 정의)이다
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";

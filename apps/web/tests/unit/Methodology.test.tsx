@@ -16,7 +16,7 @@ import type {
   SettingResult,
 } from "@/lib/methodology";
 
-import { registryKinds } from "./license-kinds";
+import { kindsFor, registryKinds } from "./license-kinds";
 
 afterEach(cleanup);
 
@@ -324,8 +324,12 @@ describe("방법론 페이지 (docs/40 §4.9)", () => {
   it("한계·출처·갱신 주기의 숫자도 응답에서 만들어요", () => {
     render(<Methodology data={DATA} />);
     expect(section("한계").textContent).toContain("대상 20,000건 중 75.0%가 과거 폐업 4회 이상");
+    // 데이터 규모(업종 목록)가 없으면 업종 수 없이 (docs/40 §4.9, T-111)
     expect(section("한계").textContent).toContain(
-      "식품 업소(일반음식점·휴게음식점·제과점영업) 기록만 있어서, 그 사이에 미용실·학원·사무실 같은 다른 업종이 있던 기간은 이력에서 빈 기간으로 보여요. 빈 기간이 그 자리가 비어 있었다는 뜻은 아니에요.",
+      "이력에는 위 업종의 인허가 기록만 있어요. 여기 없는 업종(옷가게·학원·사무실 등)이 있던 기간과 실제로 비어 있던 기간은 똑같이 빈 기간으로 보여서, 빈 기간이 그 자리가 비어 있었다는 뜻은 아니에요. 업종을 더해 봤지만 빈 기간이 있던 층 대부분은 그대로였어요. 폐업률 통계는 일반음식점·휴게음식점·제과점영업 기록만으로 계산해요.",
+    );
+    expect(section("데이터 출처와 기준일").textContent).toContain(
+      "행정안전부 지방행정 인허가 데이터 중 서울 기록을 공공데이터포털에서 받아 써요. 영업 중인 곳과 폐업한 곳이 모두 들어 있어요. 폐업률 통계에는 그중 일반음식점·휴게음식점·제과점영업만 써요.",
     );
     expect(section("데이터 출처와 기준일").textContent).toContain(
       "통계 기준일은 2031년 4월 5일이에요(2031년 4월 데이터)",
@@ -490,6 +494,7 @@ describe("방법론 페이지 (docs/40 §4.9)", () => {
               without_pnu_and_no_fixed_place: 1,
               suppressed: 2,
             },
+            license_kinds: BASE_RATE_KINDS,
           },
         }}
       />,
@@ -498,6 +503,48 @@ describe("방법론 페이지 (docs/40 §4.9)", () => {
       "전체 19건 − 필지 없음 2건 − 고정 자리 없음 3건 + 둘 다 1건 − 정정 요청으로 숨김 2건 = 이력에 보이는 기록 13건",
     );
   });
+
+  it("출처·한계의 업종 목록은 응답 coverage.license_kinds·base_rate_kinds로 만들어요 (T-111, docs/40 §13.6)", () => {
+    // 응답처럼 등록표에서 만든 값 — 이력에 보이는 종류 6개(가상 예시 조합), 통계는 기준율 그룹
+    const shown = kindsFor([
+      "general_restaurant",
+      "rest_restaurant",
+      "bakery",
+      "beauty",
+      "barber",
+      "pc_room",
+    ]);
+    render(
+      <Methodology
+        data={{
+          ...DATA,
+          coverage: {
+            record_count: 13,
+            parcel_count: 2,
+            data_as_of: "2031-04-05",
+            record_breakdown: {
+              total: 13,
+              without_pnu: 0,
+              no_fixed_place: 0,
+              without_pnu_and_no_fixed_place: 0,
+              suppressed: 0,
+            },
+            license_kinds: shown,
+          },
+        }}
+      />,
+    );
+    // 출처는 원천 이름(데이터셋을 찾을 수 있게), 화면 이름이 원천 이름 안에 없으면 괄호로
+    expect(section("데이터 출처와 기준일").textContent).toContain(
+      "행정안전부 지방행정 인허가 데이터 중 서울의 6개 업종(일반음식점·휴게음식점·제과점영업·미용업·이용업·인터넷컴퓨터게임시설제공업(PC방))을 공공데이터포털에서 받아 써요. 영업 중인 곳과 폐업한 곳이 모두 들어 있어요. 폐업률 통계에는 그중 일반음식점·휴게음식점·제과점영업만 써요.",
+    );
+    const limits = section("한계").textContent ?? "";
+    expect(limits).toContain("이력에는 위 6개 업종의 인허가 기록만 있어요.");
+    expect(limits).toContain("폐업률 통계는 일반음식점·휴게음식점·제과점영업 기록만으로 계산해요.");
+    // 이제 데이터에 있는 업종(미용실)은 빈 기간의 예로 쓰지 않는다
+    expect(limits).not.toContain("미용실");
+    expect(limits).not.toContain("식품 업소");
+  }); // prettier-ignore
 
   it("계산 식 항목이 없는 예전 응답(캐시)이어도 페이지가 열려요", () => {
     const old = {

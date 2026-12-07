@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { formatCount, formatRate, formatRateRange, formatSnapshotLabel } from "@/lib/format";
+import type { BaseRateBasis } from "@/lib/kinds";
 import type { BaseRate } from "@/lib/place";
 
 /** 층 규모 문구 (docs/40 §4.4-3, T-019b) */
@@ -25,7 +26,11 @@ const TEXT = {
     "이 정도 규모의 층에서는 과거 폐업 횟수와 폐업률의 관계가 검증 기준을 통과하지 못했어요",
   reference: "참고 통계예요. 이 자리에 열 가게의 성패를 예측하지 않아요.",
   how: "어떻게 계산했나요?",
+  // 기준율 그룹 기록이 없는 층 (2026-12-08 사용자 결정 문구, docs/40 §4.4-3)
+  noBaseRateRecords: "이 층에는 음식점 기록이 없어 폐업률 기준을 보여 주지 않아요.",
 } as const;
+
+export const BASE_RATE_TEXT = TEXT;
 
 /** 소수 문자열 비율 → 막대 위치(CSS 퍼센트). 화면 배치용이고 숫자 표시는 `lib/format`이 한다 */
 function cssPercent(rate: string): string {
@@ -70,11 +75,37 @@ function MethodologyLink() {
   );
 }
 
-/** 기준율 카드 (docs/40 §4.4-3). 판단 문장에 상호를 넣지 않는다 */
-export function BaseRateCard({ baseRate }: { baseRate: BaseRate | null }) {
+/**
+ * 기준율 카드 (docs/40 §4.4-3). 판단 문장에 상호를 넣지 않는다.
+ * `basis`(T-111): 이 층에 기준율 그룹 기록이 없으면 카드 대신 숨김 문구, 있으면 제목 아래 기준 문구
+ * ("음식점·제과점 기록 기준"). 층 응답에 기준 업종이 없으면(`unknown`, 예전 응답) 카드만 그린다
+ */
+export function BaseRateCard({
+  baseRate,
+  basis = { kind: "unknown" },
+}: {
+  baseRate: BaseRate | null;
+  basis?: BaseRateBasis;
+}) {
+  if (basis.kind === "none") {
+    // 카드 자리에 테두리만 — 위의 "이 층 기록의 업종" 글자와 섞여 읽히지 않게(제목·숫자는 없다)
+    return (
+      <p
+        data-testid="base-rate-none"
+        className="border-line text-muted rounded-xl border px-4 py-3 text-sm"
+      >
+        {TEXT.noBaseRateRecords}
+      </p>
+    );
+  }
   return (
     <section aria-label={TEXT.title} className="border-line rounded-xl border p-4">
       <h2 className="font-bold">{TEXT.title}</h2>
+      {basis.kind === "present" && (
+        <p data-testid="base-rate-basis" className="text-muted text-sm">
+          {basis.text}
+        </p>
+      )}
       <Body baseRate={baseRate} />
     </section>
   );

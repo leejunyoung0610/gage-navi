@@ -187,7 +187,7 @@ describe("주소 검색 상태 (docs/40 §4.2)", () => {
     expect(calledUrls()).toHaveLength(2);
   });
 
-  it("이력 없음: 회색 + '식품 업소 기록 없음'", async () => {
+  it("이력 없음: 회색 + '인허가 기록 없음' (T-111에서 '식품 업소'를 뺐다)", async () => {
     fetchMock.mockResolvedValue(
       ok({
         items: [
@@ -205,8 +205,8 @@ describe("주소 검색 상태 (docs/40 §4.2)", () => {
     setup();
     type("가상로");
     const buttons = within(await results()).getAllByRole("button");
-    expect(within(buttons[0]!).queryByText("식품 업소 기록 없음")).toBeNull();
-    expect(within(buttons[1]!).getByText("식품 업소 기록 없음")).toBeTruthy();
+    expect(within(buttons[0]!).queryByText("인허가 기록 없음")).toBeNull();
+    expect(within(buttons[1]!).getByText("인허가 기록 없음")).toBeTruthy();
     expect(buttons[1]!.className).toContain("text-muted");
   });
 
