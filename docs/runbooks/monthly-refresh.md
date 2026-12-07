@@ -1,6 +1,6 @@
 # 월 1회 데이터 갱신 런북 (T-114)
 
-사람이 월 1회 공공데이터포털에서 세 파일을 내려받아 운영 VM에 적재한다(ADR-025, docs/03 §5). 자동화는 제안 티켓 T-100. 명령은 운영 VM 기준(`deploy/job.sh`, 저장소 루트에서)이고, 로컬에서는 `cd services/api && uv run --env-file ../../.env python -m jobs.<이름> …`으로 같은 잡을 부른다. 원본 파일은 컨테이너 안에서 `/repo/data/…`, 리포트는 `/repo/reports/…`다(`deploy/compose.prod.yml`).
+사람이 월 1회 공공데이터포털에서 **업종 등록표의 `active = true` 종류마다 파일 하나**를 내려받아 운영 VM에 적재한다(ADR-025, docs/03 §5). 2026-12-08(T-111) 기준 6개 — 식품 3종 + 표시 전용 3종(미용업·이용업·PC방). 노래연습장업은 데이터셋 번호를 확인해 `active = true`가 되면 7개다(docs/03 D1.1). 자동화는 제안 티켓 T-100. 명령은 운영 VM 기준(`deploy/job.sh`, 저장소 루트에서)이고, 로컬에서는 `cd services/api && uv run --env-file ../../.env python -m jobs.<이름> …`으로 같은 잡을 부른다. 원본 파일은 컨테이너 안에서 `/repo/data/…`, 리포트는 `/repo/reports/…`다(`deploy/compose.prod.yml`).
 
 한 단계가 끝나고 확인할 출력이 맞을 때 다음으로 간다. 실패하면 멈추고 출력을 남긴다. 메모리 감시·OOM 확인은 `deploy/README.md` 5단계와 같다(정규화가 잡 하나로 2GiB 넘게 쓴다).
 
@@ -8,8 +8,19 @@
 
 ## 0. 내려받기 (🧑)
 
-1. 공공데이터포털에서 서울특별시 파일 세 개의 최신판을 내려받는다: 15045016 `행정안전부_식품_일반음식점`, 15006730 `행정안전부_식품_휴게음식점`, 15044973 `행정안전부_식품_제과점영업`(`data/README.md` 표)
-2. `data/raw/<다운로드일>/`에 원래 이름 그대로 둔다(`식품_일반음식점_서울특별시.csv` 등). 원본은 커밋하지 않는다
+1. 공공데이터포털에서 아래 표의 서울특별시 파일 최신판을 내려받는다(`data/README.md` 표). 표는 등록표(`services/api/app/location/license_kinds.toml`)의 `active = true` 종류와 같아야 한다 — 종류를 더하거나 끄면 `docs/runbooks/add-license-kind.md`대로 이 표를 함께 고친다
+
+   | `--type` (등록표 코드) | 데이터셋 | 파일 이름 | 기준율 |
+   |---|---|---|---|
+   | `general_restaurant` | 15045016 `행정안전부_식품_일반음식점` | `식품_일반음식점_서울특별시.csv` | `food3` |
+   | `rest_restaurant` | 15006730 `행정안전부_식품_휴게음식점` | `식품_휴게음식점_서울특별시.csv` | `food3` |
+   | `bakery` | 15044973 `행정안전부_식품_제과점영업` | `식품_제과점영업_서울특별시.csv` | `food3` |
+   | `beauty` | 15045037 (미용업) | `생활_미용업_서울특별시.csv` | 표시 전용 |
+   | `barber` | 15045038 (이용업) | `생활_이용업_서울특별시.csv` | 표시 전용 |
+   | `pc_room` | 15045073 (인터넷컴퓨터게임시설제공업) | `문화_인터넷컴퓨터게임시설제공업_서울특별시.csv` | 표시 전용 |
+   | (`karaoke` — 데이터셋 번호 확인 뒤) | 🔎 | `문화_노래연습장업_서울특별시.csv` | 표시 전용 |
+
+2. `data/raw/<다운로드일>/`에 원래 이름 그대로 둔다. 원본은 커밋하지 않는다
 3. 로컬에서 VM으로 옮기는 방법은 `deploy/README.md` 3단계와 같다
 4. `data/README.md` 표에 다운로드일·데이터 기준일·행 수를 한 줄씩 더한다(파일을 받은 사실 기록 — 기존 줄은 지우지 않는다)
 
@@ -27,14 +38,20 @@ deploy/job.sh refresh_summary snapshot --out /repo/reports/refresh/<다운로드
 deploy/job.sh ingest_licenses --mode full --type general_restaurant --file /repo/data/raw/<다운로드일>/식품_일반음식점_서울특별시.csv
 deploy/job.sh ingest_licenses --mode full --type rest_restaurant --file /repo/data/raw/<다운로드일>/식품_휴게음식점_서울특별시.csv
 deploy/job.sh ingest_licenses --mode full --type bakery --file /repo/data/raw/<다운로드일>/식품_제과점영업_서울특별시.csv
+deploy/job.sh ingest_licenses --mode full --type beauty --file /repo/data/raw/<다운로드일>/생활_미용업_서울특별시.csv
+deploy/job.sh ingest_licenses --mode full --type barber --file /repo/data/raw/<다운로드일>/생활_이용업_서울특별시.csv
+deploy/job.sh ingest_licenses --mode full --type pc_room --file /repo/data/raw/<다운로드일>/문화_인터넷컴퓨터게임시설제공업_서울특별시.csv
 deploy/job.sh normalize_licenses
 ```
 
+- `--type`은 0단계 표의 종류마다 한 줄이다(`ingest_licenses --help`의 선택지가 등록표의 `active = true` 종류다). 표시 전용 종류도 식품 3종과 같은 적재·DV를 거친다. 기준율 통계에는 들어가지 않는다(ADR-033 개정, docs/10 §7.0)
+- 노래연습장업·PC방은 관리번호가 관할마다 따로 매겨져 있어 적재가 `{개방자치단체코드}-{관리번호}`를 내부 키로 쓴다(등록표 `mgmt_no_with_jurisdiction`, docs/03 D1.1). 출력에 따로 보이는 것은 없다 — DV2가 `pass`면 된다
+
 - **업종 등록표를 고친 배포 뒤 처음 갱신할 때만**: 적재 전에 `deploy/job.sh sync_license_kinds`를 한 번 돌린다(T-130, docs/03 §5). 출력 JSON의 `inserted`·`updated`·`deleted`가 등록표에서 고친 종류와 같은지 본다. 적재가 "DB 업종 등록표(license_kind)에 …이(가) 없거나 꺼져 있어요"로 멈추면 이 단계를 빠뜨린 것이다
-- 적재: 세 줄 모두 `"skipped": false`와 새 `snapshot_id`. 새 스냅샷 번호 세 개를 적어 둔다 — 되돌릴 때 쓴다
+- 적재: 모든 줄이 `"skipped": false`와 새 `snapshot_id`. 새 스냅샷 번호를 종류마다 적어 둔다 — 되돌릴 때 쓴다
 - **바뀌지 않은 파일**: 같은 해시 파일이면 적재가 새로 하지 않고 예전 스냅샷을 돌려준다. 출력에 `"unchanged_file": true`와 "바뀌지 않은 파일이에요: 이미 적재된 스냅샷 #N(validated)과 내용이 같아…" 한 줄이 나온다. 먼저 새 달 파일을 받은 게 맞는지(폴더·파일 날짜) 본다
-- **세 파일이 모두 새로 적재됐을 때만 정규화로 넘어간다**(아래 `--unchanged` 예외). 하나라도 적재하지 않았거나 `skipped: true`면 정규화를 돌리지 않는다 — 정규화는 종류별 최신 스냅샷을 고르므로, 빠진 종류는 앞 달 스냅샷이 그대로 골라져 **종류마다 다른 달이 섞이고** 화면 기준일(세 종류 중 가장 이른 값)도 앞 달로 나온다
-- 정규화: `"applied": true`, **세 스냅샷 모두** `"status": "validated", "failed": []`(DV1~DV10). 정규화는 세 스냅샷을 한 트랜잭션에서 모두 반영하거나 하나도 반영하지 않는다. `applied: false`면 **기존 데이터는 바뀌지 않았다** — 실패한 스냅샷은 `failed`, 나머지는 `loaded`로 남는다. 이때는 되돌릴 것이 없고, 아래 "일부 파일이 검증을 통과하지 못했을 때"로 간다
+- **모든 파일이 새로 적재됐을 때만 정규화로 넘어간다**(아래 `--unchanged` 예외). 하나라도 적재하지 않았거나 `skipped: true`면 정규화를 돌리지 않는다 — 정규화는 종류별 최신 스냅샷을 고르므로, 빠진 종류는 앞 달 스냅샷이 그대로 골라져 **종류마다 다른 달이 섞이고** 화면 기준일(모든 종류 중 가장 이른 값)도 앞 달로 나온다. 표시 전용 종류도 같다 — 그 종류만 앞 달이어도 기준일이 당겨지고, 기준일은 통계의 기준일이기도 하다(ADR-033 개정)
+- 정규화: `"applied": true`, **모든 스냅샷이** `"status": "validated", "failed": []`(DV1~DV10). 정규화는 모든 스냅샷을 한 트랜잭션에서 모두 반영하거나 하나도 반영하지 않는다 — 표시 전용 종류 하나가 실패해도 식품 3종까지 반영되지 않는다. `applied: false`면 **기존 데이터는 바뀌지 않았다** — 실패한 스냅샷은 `failed`, 나머지는 `loaded`로 남는다. 이때는 되돌릴 것이 없고, 아래 "일부 파일이 검증을 통과하지 못했을 때"로 간다
 
 ### 포털이 그달 한 종류를 갱신하지 않았을 때 (`--unchanged`)
 
@@ -48,9 +65,9 @@ deploy/job.sh normalize_licenses --unchanged rest_restaurant
 ```
 
 - 실행 출력의 `"declared_unchanged": ["rest_restaurant"]`과, 이번에 정규화한 모든 스냅샷의 `data_snapshot.validation.normalize.declared_unchanged`에 지정한 사실이 남는다
-- 새로 적재된 종류를 지정하면 틀린 지정이라 멈춘다. 지정한 종류는 앞 달 스냅샷이 그대로 쓰이므로 **화면 기준일(세 종류 중 가장 이른 데이터 기준 시각)이 그 종류의 앞 기준일로 나온다** — 확인 단계의 "홈 기준일" 값을 이 사실과 함께 "실행 기록"에 적는다
+- 새로 적재된 종류를 지정하면 틀린 지정이라 멈춘다. 지정한 종류는 앞 달 스냅샷이 그대로 쓰이므로 **화면 기준일(모든 종류 중 가장 이른 데이터 기준 시각)이 그 종류의 앞 기준일로 나온다** — 확인 단계의 "홈 기준일" 값을 이 사실과 함께 "실행 기록"에 적는다
 - 되돌린 뒤 `--reapply`로 다시 적용할 때도, 그 달에 지정했던 종류는 다시 `--unchanged`로 지정한다
-- **그달 통계는 앞 카드가 유지되고, 화면은 카드 기준일을 따로 보여 준다.** 기준일이 지정한 종류의 앞 기준일로 계산돼 카드 라벨(`YYYY-MM`)이 앞 달 카드와 같아지는데, 그 카드는 다른 바탕 스냅샷으로 계산돼 있어 `compute_base_rates`가 **덮어쓰지 않고 종료 코드 3으로 멈춘다**("…카드가 이미 스냅샷 […]로 계산돼 있어요"). 같은 라벨에 다른 계산을 넣지 않으려는 것이다(ADR-004, docs/10 §7.3 바탕 스냅샷). 이 달에는 정상이다 — 출력을 "실행 기록"에 남기고 4단계로 넘어간다. 모형 카드·구별·업종별 값·층 기준율 카드는 앞 카드 그대로이고, 홈 핵심 숫자·구 지도 범례·표 캡션·업종 구역은 카드 기준일을 기록 기준일과 따로 적는다("통계 계산이 실패했을 때"의 화면과 같다). 다음 달 세 파일이 모두 새로 들어오면 새 라벨로 계산된다
+- **그달 통계는 앞 카드가 유지되고, 화면은 카드 기준일을 따로 보여 준다.** 기준일이 지정한 종류의 앞 기준일로 계산돼 카드 라벨(`YYYY-MM`)이 앞 달 카드와 같아지는데, 그 카드는 다른 바탕 스냅샷으로 계산돼 있어 `compute_base_rates`가 **덮어쓰지 않고 종료 코드 3으로 멈춘다**("…카드가 이미 스냅샷 […]로 계산돼 있어요"). 같은 라벨에 다른 계산을 넣지 않으려는 것이다(ADR-004, docs/10 §7.3 바탕 스냅샷). 이 달에는 정상이다 — 출력을 "실행 기록"에 남기고 4단계로 넘어간다. 모형 카드·구별·업종별 값·층 기준율 카드는 앞 카드 그대로이고, 홈 핵심 숫자·구 지도 범례·표 캡션·업종 구역은 카드 기준일을 기록 기준일과 따로 적는다("통계 계산이 실패했을 때"의 화면과 같다). 다음 달 모든 파일이 새로 들어오면 새 라벨로 계산된다. 지정한 종류가 표시 전용 종류여도 같다 — 기준일(모든 종류 중 가장 이른 값)이 앞 달로 당겨지고, 앞 달 카드는 앞 달 식품 3종 스냅샷이 바탕이라 종료 코드 3으로 멈춘다(ADR-033 개정 "데이터 기준일")
 
 ## 3. 이력·통계
 
@@ -60,9 +77,9 @@ deploy/job.sh build_history
 deploy/job.sh compute_base_rates
 ```
 
-- 미갱신 표시: `candidates`·`same_ho`·`same_area` 수
+- 미갱신 표시: `candidates`·`same_ho`·`same_area` 수(셈 묶음마다 따로 센 값의 합 — 식품 3종끼리, 표시 전용 종류끼리. docs/10 §6)
 - 층 이력: `"as_of"`가 새 기준일
-- 기준율: `"holds": true, "saved": true`, `"snapshot_ids"`가 이번 스냅샷 번호. 층 규모 판정이 깨진 규모 줄(`층 규모 판정이 깨졌습니다: …`)은 종료 코드 0이면 정상(T-019b). `holds: false`(종료 코드 2)면 `base_rate`·`model_card`를 쓰지 않았다 — 아래 "통계 계산이 실패했을 때"로 간다
+- 기준율: `"holds": true, "saved": true`, `"snapshot_ids"`가 이번 **식품 3종** 스냅샷 번호(표시 전용 종류의 스냅샷은 계산 바탕이 아니라 적지 않는다 — docs/10 §7.3). 층 규모 판정이 깨진 규모 줄(`층 규모 판정이 깨졌습니다: …`)은 종료 코드 0이면 정상(T-019b). `holds: false`(종료 코드 2)면 `base_rate`·`model_card`를 쓰지 않았다 — 아래 "통계 계산이 실패했을 때"로 간다
 - 종료 코드 3("…카드가 이미 스냅샷 […]로 계산돼 있어요"): 같은 달 라벨의 카드가 다른 바탕 스냅샷으로 이미 있어 덮어쓰지 않았다. `--unchanged`를 쓴 달이면 정상(위 `--unchanged` 절). 아니면 같은 달에 파일을 다시 받은 경우다 — 그달 카드는 처음 계산한 것으로 남고, 다시 계산하려면 그 사실과 이유를 정해 기록한 뒤 진행한다(덮어쓰는 옵션은 없다)
 
 ## 4. 기록 (자료 품질·갱신 전후 비교)
@@ -87,6 +104,7 @@ API 응답은 바로 바뀌지만 웹은 캐시를 쓴다: 층·필지 페이지
 - [ ] `/stats/model-card`의 `model_card.data.snapshot_label`이 새 달이다
 - [ ] `/stats/regions`의 `closure_rate_basis.snapshot_label`·`count_basis.data_as_of`, `/stats/biz-categories`의 `rate_basis.snapshot_label`·`count_basis.data_as_of`가 새 달·새 기준일이다
 - [ ] 예시 자리 페이지(`/place/1144012000102470022/1`)가 열리고 기준일이 새 날짜다
+- [ ] 기준율 잡 출력 `snapshot_ids`가 식품 3종의 새 스냅샷 번호뿐이다(표시 전용 종류 번호가 없다 — docs/10 §7.3)
 - [ ] **정정 요청으로 숨긴 기록이 갱신 뒤에도 숨겨져 있다**: `record_suppression`의 기록이 그 층 페이지 이력에 없다. 숨김은 `license_record.id`를 가리키고 정규화는 `(license_type, mgmt_no)`로 덮어써 `id`가 그대로라 숨김이 유지된다. 확인 SQL(값은 출력하지 않고 건수만): `SELECT count(*) FROM record_suppression s JOIN license_record r ON r.id = s.record_id` = 갱신 전 숨김 수
 - [ ] `reports/refresh_log.md`에 이번 표가 붙었고, `reports/data_quality/README.md`에 이번 기준일 열이 있다
 
@@ -95,7 +113,7 @@ API 응답은 바로 바뀌지만 웹은 캐시를 쓴다: 층·필지 페이지
 새 달 데이터나 잡에 문제가 있어 앞 달로 돌아가야 할 때. **`deploy/backup.sh` 덤프 전체 복원을 쓰지 않는다** — 그 사이에 들어온 정정 요청·숨김·방문 측정(도움이 됐나요 포함)까지 되돌린다.
 
 ```
-deploy/job.sh rollback_snapshot --snapshot-id <새 일반> --snapshot-id <새 휴게> --snapshot-id <새 제과> --reason "<이유>"
+deploy/job.sh rollback_snapshot --snapshot-id <새 일반> --snapshot-id <새 휴게> --snapshot-id <새 제과> --snapshot-id <새 미용> --snapshot-id <새 이용> --snapshot-id <새 PC방> --reason "<이유>"
 deploy/job.sh flag_stale_suspects
 deploy/job.sh build_history
 deploy/job.sh compute_base_rates
@@ -120,6 +138,9 @@ deploy/job.sh compute_base_rates
 deploy/job.sh ingest_licenses --mode full --type general_restaurant --file /repo/data/raw/<다운로드일>/식품_일반음식점_서울특별시.csv --reapply
 deploy/job.sh ingest_licenses --mode full --type rest_restaurant --file /repo/data/raw/<다운로드일>/식품_휴게음식점_서울특별시.csv --reapply
 deploy/job.sh ingest_licenses --mode full --type bakery --file /repo/data/raw/<다운로드일>/식품_제과점영업_서울특별시.csv --reapply
+deploy/job.sh ingest_licenses --mode full --type beauty --file /repo/data/raw/<다운로드일>/생활_미용업_서울특별시.csv --reapply
+deploy/job.sh ingest_licenses --mode full --type barber --file /repo/data/raw/<다운로드일>/생활_이용업_서울특별시.csv --reapply
+deploy/job.sh ingest_licenses --mode full --type pc_room --file /repo/data/raw/<다운로드일>/문화_인터넷컴퓨터게임시설제공업_서울특별시.csv --reapply
 ```
 
 새 스냅샷 번호로 다시 적재된다(되돌린 스냅샷은 `rolled_back`으로 남는다). 이어서 2단계의 `normalize_licenses`부터 그대로 한다. 되돌리기에서 지운 기록은 새 `id`로 다시 생긴다.
@@ -128,7 +149,7 @@ deploy/job.sh ingest_licenses --mode full --type bakery --file /repo/data/raw/<�
 
 잘못된 파일로 갱신했다가 되돌린 뒤, **같은 달**의 고친 파일(포털이 다시 올린 파일 등 — 해시가 다르다)로 다시 갱신할 때. 같은 해시 파일을 다시 적용하는 것은 위 "되돌린 파일을 다시 적용하기"(`--reapply`)다.
 
-1. 고친 세 파일을 새 다운로드 폴더(`data/raw/<새 다운로드일>/`)에 두고 1단계(갱신 전 기록)부터 평소대로 한다. 해시가 달라 `--reapply` 없이 새 스냅샷으로 적재된다(`"unchanged_file": false`). 되돌린 스냅샷은 `rolled_back`으로 남는다
+1. 고친 파일들을 새 다운로드 폴더(`data/raw/<새 다운로드일>/`)에 두고 1단계(갱신 전 기록)부터 평소대로 한다. 해시가 달라 `--reapply` 없이 새 스냅샷으로 적재된다(`"unchanged_file": false`). 되돌린 스냅샷은 `rolled_back`으로 남는다
 2. 정규화가 끝난 뒤부터 재계산 전까지: 되돌린 스냅샷으로 만든 같은 달 카드는 **현재 카드로 고르지 않는다**(바탕 스냅샷에 `rolled_back`이 있어서 — `app/core/snapshot.py`). 그동안 화면 통계는 앞 달 카드이고, 기준일은 카드 기준일과 기록 기준일이 따로 나온다("갱신 중 화면"과 같다)
 3. `compute_base_rates`: 같은 달 라벨의 기존 카드(되돌린 바탕)를 무효로 보고 **덮어쓴다**. 확인할 출력: stderr의 "…카드의 바탕 스냅샷 [이전 번호]에 되돌린 스냅샷이 있어 무효로 보고, 스냅샷 [새 번호]로 다시 계산해 덮어썼습니다", JSON의 `"saved": true`, `"replaced_snapshot_ids": [이전 번호]`. 새 카드의 `data.replaced_snapshot_ids`에도 남는다. `base_rate`도 같은 라벨 행이 새 계산으로 바뀐다
 4. 6단계 확인 — 모형 카드 `snapshot_label`이 그 달이고 `data.snapshot_ids`가 새 스냅샷 번호다
@@ -140,10 +161,10 @@ deploy/job.sh ingest_licenses --mode full --type bakery --file /repo/data/raw/<�
 
 - **정규화를 그냥 다시 돌리지 않는다.** `failed` 스냅샷은 정규화 대상에서 빠지므로, 다시 돌리면 실패한 종류는 앞 달 스냅샷으로, 나머지는 새 달로 반영돼 달이 섞인다
 - 실패한 검사(`failed`의 DV 번호와 값)를 남기고 둘 중 하나를 고른다
-  1. **실패한 파일 다시 받기**: 내려받기가 잘렸거나 파일이 바뀐 경우(DV1 행 수 급변, DV2 관리번호 중복 등). 그 종류 파일을 다시 받아 같은 폴더에 두고 그 종류만 `ingest_licenses`로 적재한 뒤(새 스냅샷), `normalize_licenses`를 돌린다 — 나머지 두 종류는 `loaded`로 남아 있어 세 개가 함께 골라진다. 다시 받아도 같은 검사가 실패하면 2로
-  2. **그 달 갱신 미루기**: 원천 자체의 문제로 보이면 이번 달은 갱신하지 않는다. `loaded`로 남은 스냅샷은 그대로 두고(화면에 쓰이지 않는다) **정규화를 돌리지 않는다**. 다음 달 세 파일을 새로 적재하면 그쪽이 최신으로 골라진다. 미룬 사실과 실패한 검사를 아래 "실행 기록"에 적는다
+  1. **실패한 파일 다시 받기**: 내려받기가 잘렸거나 파일이 바뀐 경우(DV1 행 수 급변, DV2 관리번호 중복 등). 그 종류 파일을 다시 받아 같은 폴더에 두고 그 종류만 `ingest_licenses`로 적재한 뒤(새 스냅샷), `normalize_licenses`를 돌린다 — 나머지 종류는 `loaded`로 남아 있어 모두 함께 골라진다. 다시 받아도 같은 검사가 실패하면 2로
+  2. **그 달 갱신 미루기**: 원천 자체의 문제로 보이면 이번 달은 갱신하지 않는다. `loaded`로 남은 스냅샷은 그대로 두고(화면에 쓰이지 않는다) **정규화를 돌리지 않는다**. 다음 달 모든 파일을 새로 적재하면 그쪽이 최신으로 골라진다. 미룬 사실과 실패한 검사를 아래 "실행 기록"에 적는다
 
-> 잡에서도 막는다(2026-12-03 사용자 결정): `normalize_licenses`는 고른 스냅샷에 새로 적재된 것(`loaded`)과 이미 반영된 것(`validated`)이 섞이면 **반영하지 않고 멈추고** 어느 종류에 새 파일이 없는지 출력한다(테스트 `test_normalize_mixed.py`). 되돌리기 뒤 다시 정규화(셋 다 `validated`)와 `--reapply`(셋 다 `loaded`)는 섞이지 않아 그대로 된다
+> 잡에서도 막는다(2026-12-03 사용자 결정): `normalize_licenses`는 고른 스냅샷에 새로 적재된 것(`loaded`)과 이미 반영된 것(`validated`)이 섞이면 **반영하지 않고 멈추고** 어느 종류에 새 파일이 없는지 출력한다(테스트 `test_normalize_mixed.py`). 되돌리기 뒤 다시 정규화(모두 `validated`)와 `--reapply`(모두 `loaded`)는 섞이지 않아 그대로 된다
 
 ## 통계 계산이 실패했을 때
 

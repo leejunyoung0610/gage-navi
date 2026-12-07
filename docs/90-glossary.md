@@ -9,9 +9,11 @@
 | 층 | `floor` | 정규화 값 `B9…B1`, `1…99`, `RF` |
 | 호수 | `ho_list` | 신고 주소에 적힌 호 번호 목록 |
 | 같은 호수로 신고된 기록 | `ho_groups` | `ho_list`를 공유하는 기록 묶음 |
-| 업소 기록 | `license_record` | 인허가 1건(업종 등록표에 있는 종류 중 하나 — 지금은 식품 3종) |
+| 업소 기록 | `license_record` | 인허가 1건(업종 등록표에 있는 종류 중 하나 — 식품 3종과 T-111의 표시 전용 종류) |
 | 업종 (인허가 종류) | `license_type`, `license_kind` | 인허가 데이터셋 하나에 해당하는 종류(예: 일반음식점). 정본은 저장소 업종 등록표 `app/location/license_kinds.toml`, DB 사본은 `license_kind`(`jobs.sync_license_kinds`로 옮김). 화면 묶음은 업종 그룹 `group`, 통계 묶음은 기준율 그룹 `base_rate_group` (ADR-033, T-130). 이름은 원천 이름 `name`과 화면 이름 `label`(없으면 `name`)이 있고, 화면은 응답 `license_kinds`의 값만 쓴다 (T-132) |
-| 기준율 그룹 | `base_rate_group` | 기준율·판정을 함께 계산하는 업종 묶음. 사전 등록한 그룹만 쓸 수 있다(지금은 `food3` 하나). 그룹 밖 종류는 T-111 전까지 적재 입구에서 막고, 데이터에 있으면 정규화·이력·통계가 멈춘다 |
+| 기준율 그룹 | `base_rate_group` | 기준율·판정을 함께 계산하는 업종 묶음. 사전 등록한 그룹만 쓸 수 있다(지금은 `food3` 하나). 기준율 통계는 이 그룹의 기록만으로 계산한다(ADR-033 개정, docs/10 §7.0) |
+| 표시 전용 종류 | `base_rate_group` 없음 | 기준율 그룹이 없는 업종. 층 연대기·타임라인·건물 단면·데이터 규모에 보이고 기준율 통계에는 들어가지 않는다(T-111, docs/10 §7.0). 더하는 절차는 `docs/runbooks/add-license-kind.md` |
+| 셈 묶음 | `count_group`, `display_only` | 폐업 처리 급증일과 신고 지연 의심을 셀 때 함께 묶는 종류들 = 기준율 그룹, 그룹이 없는 종류는 모두 `display_only` 한 묶음(docs/10 §5·§6) |
 | 식품 3종 | `food3` | 일반음식점 `general_restaurant`, 휴게음식점 `rest_restaurant`, 제과점영업 `bakery` |
 | 폐업 처리 몰린 날 (문서에서는 폐업 처리 급증일) | `bulk_closure` | 한 관할에서 하루에 평소보다 훨씬 많은 폐업이 처리된 날의 기록(docs/10 §5). "행정 일괄 정리"라는 해석은 검증하지 못해 쓰지 않는다 (ADR-020) |
 | 폐업 신고 지연 의심 (화면에서는 "같은 호수에 새 신고") | `stale_suspect` | 영업 중으로 남았지만 같은 층의 같은 호수로 이후 다른 업소가 개업한 기록. 면적만 같은 경우는 `stale_area_match`로 따로 두고 화면에 내지 않는다 (ADR-023, docs/10 §6) |

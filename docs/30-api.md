@@ -14,7 +14,7 @@
 ```
 오류:
 ```json
-{ "error": { "code": "NO_HISTORY", "message": "이 필지에는 식품 업소 인허가 기록이 없어요.", "details": {} }, "meta": { "request_id": "01J…" } }
+{ "error": { "code": "NO_HISTORY", "message": "이 필지에는 인허가 기록이 없어요.", "details": {} }, "meta": { "request_id": "01J…" } }
 ```
 
 | code | HTTP | 의미 |
@@ -122,8 +122,8 @@
   "records_without_floor": 4,
   "history_without_floor": [{
     "record_id": 880, "name": "○○식당", "license_type": "general_restaurant", "biz_category": "한식",
-    "opened_on": "1998-05-11", "closed_on": "2003-02-28", "status": "closed", "tenure_days": 1754,
-    "ho_list": [], "bulk_closure": false, "bulk_closure_detail": null
+    "opened_on": "1998-05-11", "closed_on": "2003-02-28", "status": "closed", "status_label": null,
+    "tenure_days": 1754, "ho_list": [], "bulk_closure": false, "bulk_closure_detail": null
   }],
   "license_kinds": [{"code": "general_restaurant", "name": "일반음식점", "label": "일반음식점",
                      "group": {"code": "food", "name": "음식점·제과점"}},
@@ -131,7 +131,8 @@
                      "group": {"code": "food", "name": "음식점·제과점"}}]
 }, "meta": {"request_id": "01J…", "data_as_of": "2026-11-01"}}
 ```
-- 오류: PNU가 19자리 숫자가 아니면 422 `VALIDATION_ERROR`(`details.fields.pnu`), `parcel`에 없으면 404 `NO_HISTORY`, DB 실패 503
+- 오류: PNU가 19자리 숫자가 아니면 422 `VALIDATION_ERROR`(`details.fields.pnu`), `parcel`에 없으면 404 `NO_HISTORY`(메시지 "이 필지에는 인허가 기록이 없어요." — T-111부터 식품 밖 종류도 적재해 "식품 업소"를 뺐다), DB 실패 503
+- **기록의 범위** (T-111, docs/10 §7.0): 응답의 기록·층 목록은 이력에 보이는 **모든 종류**다(표시 전용 종류 포함). 업종 이름은 `license_kinds`
 - `jibun_label`·`road_addr`·`location`은 `parcel`(docs/10 §7.1 빌드). `location`은 좌표가 없으면 `null`
 - `floors`: `parcel.floors` 순서(B2, B1, 1, 2, …, RF)의 층마다 `floor_summary`의 `record_count`·`open_now_count`
   - (T-133, 2026-12-06 — 건물 단면 docs/40 §13.2) 층 한 줄에 쓰는 값 두 개를 더한다. 둘 다 그 층의 **이력에 보이는 기록 `H`**(층 이력 `history`와 같은 집합 — 숨김·고정 자리 없음 제외)에서 **요청 때 센다**. 테이블은 바꾸지 않는다(docs/04 그대로 — 필지당 `license_record (pnu, floor)` 인덱스 조회 한 번)
@@ -169,7 +170,8 @@
               "median_closed_tenure_days": 812, "has_concurrent": false, "max_concurrent": 1},
   "history": [{
     "record_id": 1032, "name": "○○분식", "license_type": "general_restaurant", "biz_category": "분식",
-    "opened_on": "2011-03-02", "closed_on": "2013-08-30", "status": "closed", "tenure_days": 912,
+    "opened_on": "2011-03-02", "closed_on": "2013-08-30", "status": "closed", "status_label": null,
+    "tenure_days": 912,
     "ho_list": ["101"], "bulk_closure": true, "stale_suspect": false,
     "bulk_closure_detail": {"jurisdiction_label": "광진구", "closure_count": 412}
   }],
@@ -192,13 +194,15 @@
 - `summary`: `floor_summary`(docs/10 §7.1)
 - `history`: 층 이력(docs/10 §7.1). 응답 크기 제한 없음(위 필지 응답과 같은 원칙). 한 층키의 기록은 최대 2,370건이다(2026-10 데이터)
 - `license_kinds`(T-132): 필지 응답의 `license_kinds`와 같다 — 이 층 이력 `history`에 나오는 종류, 등록표 순서, 등록표에 없는 종류는 빠진다
-- `bulk_closure_detail`(T-022, 2026-10-14): `bulk_closure = true`인 기록에 `closure_surge_day`의 그날(관할 = 기록의 `jurisdiction_code`, 날짜 = `closed_on`) `jurisdiction_label`·`closure_count`. 화면 배지 설명 "이날 {관할 이름}에서 … 처리됐어요({n}건)"(docs/40 §4.4)에 쓴다. `bulk_closure = false`이면 `null`. 관할 이름을 정할 수 없었으면(`jurisdiction_label`이 NULL) `jurisdiction_label: null`이고 건수는 그대로 준다. 필지 응답의 `history_without_floor`에도 같은 필드가 있다
+- `bulk_closure_detail`(T-022, 2026-10-14): `bulk_closure = true`인 기록에 `closure_surge_day`의 그날(셈 묶음 = 기록 종류의 셈 묶음 — 등록표 `base_rate_group`, 없으면 `display_only`(docs/10 §5, T-111), 관할 = 기록의 `jurisdiction_code`, 날짜 = `closed_on`) `jurisdiction_label`·`closure_count`. 건수는 그 셈 묶음의 종류만 센 값이다(식품 기록이면 식품 3종 건수). 화면 배지 설명 "이날 {관할 이름}에서 … 처리됐어요({n}건)"(docs/40 §4.4)에 쓴다. `bulk_closure = false`이면 `null`. 관할 이름을 정할 수 없었으면(`jurisdiction_label`이 NULL) `jurisdiction_label: null`이고 건수는 그대로 준다. 필지 응답의 `history_without_floor`에도 같은 필드가 있다
+- `status_label`(T-111, 2026-12-08): 기록 상태의 화면 이름. **`status = 'other'`인 기록만 값이 있다** — 원문 `영업상태명` `취소/말소/만료/정지/중지` → `"등록취소"`, `제외/삭제/전출` → `"전출"`(docs/03 D1.1, 2026-12-06 사용자 결정. 두 원문이 모두 `other`라 화면이 원문 없이는 가를 수 없다). 그 밖의 상태(`open`·`closed`·`suspended`)는 `null`이다 — 화면이 `status`로 이름을 정한다(지금처럼). 식품 3종은 `other`를 받지 않으므로(DV5) 늘 `null`이다. 필지 응답의 `history_without_floor`에도 같은 필드가 있다. 원문(`status_raw`)은 내보내지 않는다
+  - 등록취소 기록의 `closed_on`은 화면용 끝 날짜다(폐업일자, 없으면 인허가취소일자 — docs/03 D1.1). `other` 기록의 `tenure_days`는 `closed_on − opened_on`이고, 끝 날짜를 모르면(`closed_on`이 없으면) `null`이다 — 폐업인데 폐업일이 없는 기록과 같다(ADR-003. 영업 중·휴업만 끝을 기준일로 본다 — 웹 `recordEnd`와 같은 규칙). 기간을 어떻게 그릴지는 화면 PR
 - `ho_groups`: 이 층 이력에서 `ho_list`의 같은 원소를 가진 기록이 2건 이상인 호마다 1개, `record_ids`는 이력 순서. `ho` 문자열 오름차순
 - `base_rate`: 기준율 모형 카드가 아직 계산되지 않았으면(`method_version='w0'`이 아닌 `model_card`가 없으면) `null`. 쓰는 카드는 그런 카드 중 가장 최근 것(`id` 최대)이고, `base_rate` 행은 그 카드와 같은 `snapshot_label`·`method_version`이다
-  - `prior_closures_now`: 이 층의 현재 과거 폐업 횟수(docs/10 §7.2 "화면의 이 층의 현재 과거 폐업 횟수": `F`에서 급증일 폐업과 숨김 기록(`record_suppression`)을 뺀 폐업 수 — 화면 이력과 같은 기록만 센다), `bucket`은 그 버킷(`0`~`3`, `4+`). `display`와 상관없이 준다
+  - `prior_closures_now`: 이 층의 현재 과거 폐업 횟수(docs/10 §7.2 "화면의 이 층의 현재 과거 폐업 횟수": `F`에서 급증일 폐업과 숨김 기록(`record_suppression`)을 뺀 폐업 수 — 화면 이력과 같은 기록만 센다), `bucket`은 그 버킷(`0`~`3`, `4+`). `display`와 상관없이 준다. `F`는 기준율 그룹(`food3`) 기록이라 `history`의 표시 전용 종류 폐업은 세지 않는다(T-111, docs/10 §7.0) — 표시 전용 종류만 있는 층은 0이다
   - 기준율 선택(`display=true`): `primary` = 같은 규모·같은 버킷의 시군구(PNU 앞 5자리) 행이 `n ≥ 200`이면 그 행, 아니면 서울(`11`) 행. `secondary` = `primary`가 시군구일 때만 서울 행, 아니면 `null`. `baseline` = `primary`와 같은 범위의 같은 규모 `0` 버킷 행이 `n ≥ 200`이면 그 행, 아니면 서울 `0` 버킷 행
   - `snapshot_label`·`method_version`: 쓴 카드의 값. `display=false`여도 준다
-- `floor_scale`: 이 층의 규모 `single`(동시에 영업한 최대 점포 수 1) / `small`(2~9) / `large`(10 이상). `summary.max_concurrent`로 정한다(docs/10 §7.2). `primary`·`baseline`·`secondary`는 **이 규모의 기준율**(`base_rate.floor_scale`)이다 (T-019b, 응답 구현은 T-022)
+- `floor_scale`: 이 층의 규모 `single`(동시에 영업한 최대 점포 수 1) / `small`(2~9) / `large`(10 이상). `summary.max_concurrent`로 정한다(docs/10 §7.2). `summary.max_concurrent`는 기준율 그룹 기록만으로 센 값이고 `summary`의 다른 값은 모든 종류다(T-111, docs/10 §7.0) — 그래서 표시 전용 종류와 함께 영업한 층은 `has_concurrent = true`인데 `max_concurrent = 1`일 수 있다. `primary`·`baseline`·`secondary`는 **이 규모의 기준율**(`base_rate.floor_scale`)이다 (T-019b, 응답 구현은 T-022)
 - `display=false`이면 `hidden_reason`은 둘 중 하나다. 이때 `primary`·`baseline`·`secondary`는 `null`
   - `"not_confirmed_for_floor_scale"`: 이 규모에서 결론 유지 판정 (a)(b)가 깨졌다(최신 `model_card.payload.by_floor_scale.{규모}.holds = false`, docs/10 §7.3). 화면 문구는 docs/40 §4.4. 규모로 나누지 않은 값으로 대신하지 않는다. 이 값이 먼저다
   - `"insufficient_sample"`: 이 규모의 해당 버킷 n < 200(시군구·서울 모두). 행이 없는 경우도 여기에 든다
@@ -260,7 +264,7 @@
   - `by_open_year` = 개업연도 구간별(`1999년 이전`·`2000~2009`·`2010~2015`·`2016~2020`·`2021년 이후`, 개업일 없는 기록이 있으면 `개업일 없음`). 표본이 없는 구간은 빠진다
   - 건별 결과(기록 키·주소)는 내보내지 않는다
 - `coverage` (T-107): 홈의 데이터 규모·기준일. 요청 때 센다. 두 숫자 모두 **이력에 보이는 기록 `H`**(docs/10 §7.1 — `pnu`가 있고 `no_fixed_place = false`이며 `record_suppression`에 없는 기록, 장소 응답과 같은 집합)로 센다(2026-12-01 사용자 결정)
-  - `record_count` = `H` 건수
+  - `record_count` = `H` 건수. T-111부터 `H`에 표시 전용 종류(기준율 그룹이 없는 종류)도 들어간다(docs/10 §7.0 — 화면에 보이는 기록 수)
   - `parcel_count` = `H`의 서로 다른 `pnu` 수(= 필지 페이지가 열리는 필지 수)
   - `record_breakdown` (T-109, 2026-12-02): 방법론 페이지의 기록 수 계산 식. 요청 때 `license_record`에서 센다
     - `total` = `license_record` 전체, `without_pnu` = `pnu` 없음, `no_fixed_place` = `no_fixed_place = true`, `without_pnu_and_no_fixed_place` = 둘 다, `suppressed` = `pnu`가 있고 고정 자리가 있지만 `record_suppression`에 있는 기록
@@ -327,7 +331,7 @@
 ```
 (값은 형식 설명용이다)
 - `parent`는 `11`(서울)만 지원한다. 그 밖의 값은 422 `VALIDATION_ERROR`(`details.fields.parent` = `"unsupported_value"`)
-- `categories`: 이력에 보이는 기록 `H`(docs/10 §7.5)에 1건 이상 있는 업태(원문 이름 그대로, 빈 업태 없음). **화면에 그릴 순서 그대로**다 — `featured = true`(상위 칩) 최대 5개가 서울 지금 영업 중 수 많은 순(같으면 이름 코드 포인트 순, `is_other` 업태 제외), 그 뒤 나머지(`featured = false`, "더 보기")가 이름 코드 포인트 순. 폐업률·생존 기간 순으로 줄 세우지 않고 순위·점수 필드가 없다(ADR-005)
+- `categories`: 이력에 보이는 기록 `H`(docs/10 §7.5)에 1건 이상 있는 업태(원문 이름 그대로, 빈 업태 없음). **기준율 그룹(`food3`) 기록만 센다** — `open_now`·`rare_recent`·칩 순서도 같다(T-111, docs/10 §7.0·§7.6: 업종 칩마다 기준율 코호트의 폐업률이 붙어서. 표시 전용 종류의 업태는 나오지 않는다). **화면에 그릴 순서 그대로**다 — `featured = true`(상위 칩) 최대 5개가 서울 지금 영업 중 수 많은 순(같으면 이름 코드 포인트 순, `is_other` 업태 제외), 그 뒤 나머지(`featured = false`, "더 보기")가 이름 코드 포인트 순. 폐업률·생존 기간 순으로 줄 세우지 않고 순위·점수 필드가 없다(ADR-005)
   - `is_other`: 이름이 `기타`이거나 `기타 `로 시작(2026-12-03 개정, docs/10 §7.6 — 화면 "원천 분류상 기타예요"). `rare_recent`: `H` 중 `recent_from`(데이터 기준일 − 3,652일) 이후 개업이 그 업태 기록의 1% 미만(화면 각주)
 - `closure_rate`(3년 내 폐업률)·`survival`(절반이 닫기까지 기간): 최신 모형 카드의 `by_biz_category`에서 읽는다. 서울 전체 값이다
   - `closure_rate.status` = `ok` / `insufficient_sample`(n < 200) / `excluded_from_base_rate`(편의점 — 화면 "기준율 통계에서 빼는 업태예요"). `ok`가 아니면 `rate`·`ci`·개업연도가 `null`이고 `n`만 있다(편의점은 0)
