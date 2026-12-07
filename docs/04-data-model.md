@@ -1,6 +1,6 @@
 # 04. 데이터 모델 (PostgreSQL 16 + PostGIS)
 
-> 마이그레이션은 Alembic으로만. §2 = `0001_location`(T-003) + `0003_normalize`(T-016: `license_record.no_fixed_place`, `closure_surge_day`) + `0004_stale_area`(T-017: `license_record.stale_area_match`) + `0005_prior_ex_surge`(T-018: `record_prior.prior_closures_floor_ex_surge`) + `0006_floor_scale`(T-019b: `floor_summary.max_concurrent`, `record_prior.max_concurrent_at_open`, `base_rate.floor_scale`), §3 = `0002_rules`(T-005). `0007_admin_auth`(T-023)는 §2 `correction_request.revalidated_at`과 §3 `admin_user` 잠금 컬럼·`admin_session`을 더한다. `0009_measure`(T-104)는 §2 `measure_daily_count`를 더한다. `0010_snapshot_rolled_back`(T-114)은 §2 `data_snapshot.status`에 `rolled_back`을 더한다. `0011_license_kind`(T-130, ADR-033)는 §2 `license_kind`를 더하고 `data_snapshot`·`license_record`의 `license_type` CHECK를 `license_kind(code)` 외래 키로 바꾼다. 아래 DDL은 기준 명세이며, 구현 시 이름·타입·제약을 그대로 따른다. 변경은 이 문서를 먼저 고친다.
+> 마이그레이션은 Alembic으로만. §2 = `0001_location`(T-003) + `0003_normalize`(T-016: `license_record.no_fixed_place`, `closure_surge_day`) + `0004_stale_area`(T-017: `license_record.stale_area_match`) + `0005_prior_ex_surge`(T-018: `record_prior.prior_closures_floor_ex_surge`) + `0006_floor_scale`(T-019b: `floor_summary.max_concurrent`, `record_prior.max_concurrent_at_open`, `base_rate.floor_scale`), §3 = `0002_rules`(T-005). `0007_admin_auth`(T-023)는 §2 `correction_request.revalidated_at`과 §3 `admin_user` 잠금 컬럼·`admin_session`을 더한다. `0009_measure`(T-104)는 §2 `measure_daily_count`를 더한다. `0010_snapshot_rolled_back`(T-114)은 §2 `data_snapshot.status`에 `rolled_back`을 더한다. `0011_license_kind`(T-130, ADR-033)는 §2 `license_kind`를 더하고 `data_snapshot`·`license_record`의 `license_type` CHECK를 `license_kind(code)` 외래 키로 바꾼다. `0012_floor_source_columns`(T-111)는 `license_record.floor_source` CHECK에 `floor_columns`를 더하고, `0013_surge_count_group`(T-111)은 `closure_surge_day`에 셈 묶음 `count_group`을 더해 기본 키에 넣는다. 아래 DDL은 기준 명세이며, 구현 시 이름·타입·제약을 그대로 따른다. 변경은 이 문서를 먼저 고친다.
 
 ## 1. 공통 규칙
 
@@ -19,7 +19,8 @@ CREATE EXTENSION IF NOT EXISTS postgis;
 -- 정본은 저장소 `services/api/app/location/license_kinds.toml`. `jobs.sync_license_kinds`가 이 테이블로 옮긴다
 --   (멱등. 데이터가 가리키는 종류를 등록표에서 빼면 아무것도 바꾸지 않고 실패한다).
 -- 종류를 더할 때 마이그레이션이 필요 없도록 CHECK 목록 대신 외래 키로 묶는다. 0011은 식품 3종 행을 함께 넣는다.
--- 등록표의 원천 파일 형식(`columns`·`absent_columns`·`floor_columns`, T-131)도 옮기지 않는다 — 파일을 읽는 쪽이 등록표에서 읽는다.
+-- 등록표의 원천 파일 형식(`columns`·`absent_columns`·`floor_columns`, T-131)과 내부 키 규칙(`mgmt_no_with_jurisdiction`, T-111)도 옮기지 않는다
+--   — 파일을 읽는 쪽이 등록표에서 읽는다.
 -- 이 테이블은 참조 무결성(등록표에 없는 종류의 적재를 막는 외래 키)용 사본이다. 등록표의 화면 이름 `label`(T-132)은
 --   옮기지 않는다(컬럼·마이그레이션 없음) — API는 업종 이름·그룹을 프로세스 안 등록표(`kinds.registry()`)에서 읽어
 --   응답 `license_kinds`로 보낸다(docs/30 §2). 그래서 `label`만 바꾼 등록표는 동기화해도 이 테이블이 바뀌지 않는다.
@@ -91,10 +92,9 @@ CREATE TABLE license_record (
   pnu               CHAR(19),            -- 파싱 실패 시 NULL
   sigungu_code      CHAR(5),             -- 법정동코드 앞 5자리
   floor             TEXT,                -- '1','2',…,'B1','B2' / 파싱 실패 NULL
-  floor_source      TEXT CHECK (floor_source IN ('jibun_tail','road_detail')),
-                                         -- 'floor_columns'(원천 층 컬럼, docs/10 §3.1, T-131)은 정규화가 만들지만 아직 CHECK에 없다.
-                                         -- 그 값을 내는 종류(미용업·이용업)를 DB에 넣을 때(T-111) 마이그레이션으로 더한다. 지금은
-                                         -- 적재 입구가 그 종류를 막는다(ADR-033 통계 범위 가드)
+  floor_source      TEXT CHECK (floor_source IN ('jibun_tail','road_detail','floor_columns')),
+                                         -- 'floor_columns' = 원천 층 컬럼(docs/10 §3.1, T-131 — 미용업·이용업). 0012_floor_source_columns(T-111)가
+                                         -- 더했다. 0012를 내릴 때 이 값을 쓰는 행이 있으면 지우거나 바꾸지 않고 멈춘다
   ho_list           TEXT[] NOT NULL DEFAULT '{}',
   geom              GEOMETRY(Point, 4326),
   bulk_closure      BOOLEAN NOT NULL DEFAULT false,   -- ADR-020. 그날의 관할 이름·건수는 closure_surge_day
@@ -104,7 +104,9 @@ CREATE TABLE license_record (
   source_updated_at TIMESTAMPTZ,
   last_snapshot_id  BIGINT REFERENCES data_snapshot(id),
   parse_version     TEXT NOT NULL,
-  UNIQUE (license_type, mgmt_no),         -- 노래연습장업·PC방·안경업은 관리번호가 파일 안에서 겹친다(관할마다 따로 매김, T-131) — T-111에서 `{개방자치단체코드}-{관리번호}`로 넣는다(2026-12-06 사용자 결정)
+  UNIQUE (license_type, mgmt_no),         -- mgmt_no = 원천 관리번호. 등록표 `mgmt_no_with_jurisdiction = true`인 종류(노래연습장업·PC방·안경업 — 관리번호가
+                                         -- 관할마다 따로 매겨져 파일 안에서 겹친다, T-131)는 `{개방자치단체코드}-{관리번호}`(2026-12-06 사용자 결정, T-111 구현).
+                                         -- license_raw.mgmt_no도 같은 값이다(적재가 만든다). 원문 관리번호는 license_raw.payload에 남는다
   CHECK (closed_on IS NULL OR opened_on IS NULL OR closed_on >= opened_on)
 );
 CREATE INDEX license_record_floor_idx ON license_record (pnu, floor);
@@ -112,14 +114,17 @@ CREATE INDEX license_record_geom_idx  ON license_record USING GIST (geom);
 CREATE INDEX license_record_closed_idx ON license_record (jurisdiction_code, closed_on) WHERE status = 'closed';
 
 -- 폐업 처리 급증일 (docs/10 §5, ADR-020). 정규화할 때마다 전체를 다시 만든다
+-- 셈 묶음(count_group)마다 따로 센다(T-111, 2026-12-07 사용자 결정): 같은 관할·같은 날이 두 묶음에서 함께 급증일일 수 있다
 CREATE TABLE closure_surge_day (
+  count_group        TEXT NOT NULL,      -- 셈 묶음: 기준율 그룹('food3') 또는 'display_only'(기준율 그룹이 없는 종류). 0013_surge_count_group(T-111) —
+                                         -- 0013 전의 행(식품 3종만 적재하던 때)은 'food3'으로 채웠다
   jurisdiction_code  TEXT NOT NULL,
   closed_on          DATE NOT NULL,
-  jurisdiction_label TEXT,               -- '마포구'. 그 관할 기록의 주소에 가장 많이 나온 시군구 이름, 정할 수 없으면 NULL
-  closure_count      INT NOT NULL,       -- c(j, d): 그날 그 관할의 폐업 건수 (식품 3종 합산)
-  median_daily       NUMERIC(8,1) NOT NULL,  -- m(j): 관할의 하루 폐업 건수 중앙값
+  jurisdiction_label TEXT,               -- '마포구'. 그 셈 묶음의 그 관할 기록 주소에 가장 많이 나온 시군구 이름, 정할 수 없으면 NULL
+  closure_count      INT NOT NULL,       -- c(g, j, d): 그날 그 관할의 폐업 건수 (그 셈 묶음의 종류 합산)
+  median_daily       NUMERIC(8,1) NOT NULL,  -- m(g, j): 그 셈 묶음, 그 관할의 하루 폐업 건수 중앙값
   parse_version      TEXT NOT NULL,
-  PRIMARY KEY (jurisdiction_code, closed_on)
+  PRIMARY KEY (count_group, jurisdiction_code, closed_on)   -- 0013 전: (jurisdiction_code, closed_on). 0013을 내릴 때 'food3' 밖 행이 있으면 멈춘다
 );
 
 -- 필지(PNU) 요약 — 자리 페이지 1단계
@@ -130,7 +135,7 @@ CREATE TABLE parcel (
   road_addr       TEXT,                  -- 가장 최근에 개업한 기록의 도로명주소(상세 제외). 없으면 그 앞 기록
   geom            GEOMETRY(Point, 4326), -- 좌표가 있는 기록 중 가장 최근에 개업한 기록의 좌표
   floors          TEXT[] NOT NULL,       -- 이력이 있는 층, 정렬: B2,B1,1,2,…
-  record_count    INT NOT NULL,          -- 이력에 보이는 기록 수 (층 정보 없는 기록 포함, docs/10 §7.1의 제외 적용)
+  record_count    INT NOT NULL,          -- 이력에 보이는 기록 수 (층 정보 없는 기록 포함, docs/10 §7.1의 제외 적용). 모든 종류(docs/10 §7.0)
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -143,12 +148,14 @@ CREATE TABLE floor_summary (
   open_now_count    INT NOT NULL,
   median_closed_tenure_days INT,          -- 폐업 업소 영업기간 중앙값 (bulk 제외)
   has_concurrent    BOOLEAN NOT NULL,     -- 동시 영업 기록 존재 → "여러 점포" 안내
-  max_concurrent    INT NOT NULL CHECK (max_concurrent >= 1),  -- 기준일까지 동시에 영업한 최대 점포 수 → 화면의 층 규모 (docs/10 §7.1·§7.2)
+  max_concurrent    INT NOT NULL CHECK (max_concurrent >= 1),  -- 기준일까지 동시에 영업한 최대 점포 수 → 화면의 층 규모 (docs/10 §7.1·§7.2).
+                                          -- 기준율 그룹 기록만으로 센다(통계 값, T-111 — docs/10 §7.0). 나머지 열은 이력에 보이는 모든 종류
   method_version    TEXT NOT NULL,
   PRIMARY KEY (pnu, floor)
 );
 
--- 기록별 과거 폐업 횟수 (층키 기준, docs/10 §7.2). 급증일 폐업을 포함한 값과 뺀 값을 둘 다 둔다
+-- 기록별 과거 폐업 횟수 (층키 기준, docs/10 §7.2). 급증일 폐업을 포함한 값과 뺀 값을 둘 다 둔다.
+-- 기준율 그룹 기록(F)만 행이 있다 — 표시 전용 종류의 기록은 행이 없다(T-111, docs/10 §7.0)
 CREATE TABLE record_prior (
   record_id             BIGINT PRIMARY KEY REFERENCES license_record(id) ON DELETE CASCADE,
   prior_closures_floor  INT NOT NULL,          -- 같은 층키에서 개업일 전에 폐업한 기록 수 (급증일 폐업 포함)
