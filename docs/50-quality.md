@@ -8,6 +8,7 @@
 | 속성 기반 | `tests/property` | Hypothesis | §4.2 속성 전부 |
 | 시나리오 | `tests/scenario` | pytest + 가상 규칙 픽스처 | F-S1~S10, C-S1~S12 |
 | 골든 | `tests/golden` | pytest + 실제 승인 규칙 | 사업별 사람 계산 사례 ≥ 2개 (§4.4) |
+| 골든(자리 이력) | `tests/golden/test_food3_normalize_golden.py` | pytest + 가상 예시 표본(식품 3종 파일 형식) | 식품 3종 `normalize()` 결과(기록 모든 컬럼·급증일·집계)가 기대값과 같다(T-139). 기대값은 사람이 계산한 값이 아니라 `parse_version` 2026.12.2 코드의 결과 — 바뀌면 원인을 먼저 찾는다 |
 | 통합 | `tests/integration` | pytest + 테스트 DB(docker) | API 계약, 마이그레이션 |
 | 뮤테이션 | CI 주 1회 | mutmut | `rules/engine` 점수 ≥ 80% |
 | 프론트 단위 | `apps/web` | Vitest | `lib/format`, `profile-store` 마이그레이션 |
