@@ -63,13 +63,13 @@
   "related_with_history": [{"pnu": "1121510700100040001", "jibun_label": "서울특별시 광진구 화양동 4-1"}]
 }], "page": 1, "total": 3}}
 ```
-`has_history`: `parcel` 테이블 존재 여부.
+`has_history`: `parcel` 테이블 존재 여부. `parcel`은 이력에 보이는 기록 `H`로 만든다 — T-111부터 표시 전용 종류만 있는 필지도 `true`다(docs/10 §7.0).
 
 - `related_pnus`(T-022, 2026-10-14): 같은 건물의 관련지번(대표 지번이 아닌 다른 필지) PNU 목록. 검색 호출에 `addInfoYn=Y`를 켜서 **같은 한 번의 호출**로 받은 `relJibun`에서 만든다. 새 호출·새 API는 없다
   - `relJibun`은 법정동 **이름**만 준다(`서울특별시 광진구 자양동 225-79,화양동 4-1,4-3`). 이름이 바뀔 때만 적혀 있어 앞 항목의 이름을 이어 쓰고, 이름 낱말이 시도로 시작하지 않으면 앞 이름의 끝 낱말을 그만큼 바꾼다(`화양동` → `서울특별시 광진구 화양동`). 그 이름으로 `legal_dong.full_name`을 찾아 코드를 정한다(docs/10 §2.1과 같은 조회: 현행 코드 하나 → 그 코드, 현행이 없고 폐지 코드 하나 → 그 코드, 그 밖에는 찾지 못함)
   - 코드를 찾지 못하거나 읽을 수 없는 항목은 뺀다(기본값으로 채우지 않는다, ADR-003). 대표 지번의 PNU와 같은 값과 중복은 빼고, `relJibun`에 나온 순서를 지킨다
   - `relJibun`이 없거나 형식이 달라도 검색은 실패시키지 않고 빈 목록이다(가이드: 추가 항목은 "추후 특정항목이 제거되거나 추가될 수 있다"). `pnu`가 `null`인 항목도 `related_pnus`는 따로 만든다
-  - `related_with_history`(T-033, 2026-10-19): `related_pnus` 중 `parcel`에 있는(식품 업소 기록이 있는) 필지만 `{pnu, jibun_label}`로, `related_pnus`의 순서대로. `jibun_label`은 `parcel.jibun_label`(필지 응답과 같은 값). `related_pnus`가 `[]`이면 `[]`, `null`이면 `null`. `has_history`와 같은 조회 한 번(`parcel`)으로 만들고 캐시하지 않는다. 필지 페이지의 "같은 건물의 다른 필지 기록"(docs/40 §4.3)이 쓴다
+  - `related_with_history`(T-033, 2026-10-19): `related_pnus` 중 `parcel`에 있는(이력에 보이는 기록이 있는 — T-111부터 표시 전용 종류 포함) 필지만 `{pnu, jibun_label}`로, `related_pnus`의 순서대로. `jibun_label`은 `parcel.jibun_label`(필지 응답과 같은 값). `related_pnus`가 `[]`이면 `[]`, `null`이면 `null`. `has_history`와 같은 조회 한 번(`parcel`)으로 만들고 캐시하지 않는다. 필지 페이지의 "같은 건물의 다른 필지 기록"(docs/40 §4.3)이 쓴다
 
 - 한 페이지 최대 10건(docs/40 §4.2). `total`은 도로명주소 API가 알려준 전체 건수
 - 응답 필드로 PNU를 만들 수 없는 항목(법정동코드·산 여부·본번·부번 중 하나라도 없거나 형식이 다름)은 `pnu`와 `has_history`가 둘 다 `null`이다. 기본값으로 채우지 않는다(ADR-003)
@@ -126,9 +126,9 @@
     "tenure_days": 1754, "ho_list": [], "bulk_closure": false, "bulk_closure_detail": null
   }],
   "license_kinds": [{"code": "general_restaurant", "name": "일반음식점", "label": "일반음식점",
-                     "group": {"code": "food", "name": "음식점·제과점"}},
+                     "group": {"code": "food", "name": "음식점·제과점", "shape": "circle"}},
                     {"code": "rest_restaurant", "name": "휴게음식점", "label": "휴게음식점",
-                     "group": {"code": "food", "name": "음식점·제과점"}}]
+                     "group": {"code": "food", "name": "음식점·제과점", "shape": "circle"}}]
 }, "meta": {"request_id": "01J…", "data_as_of": "2026-11-01"}}
 ```
 - 오류: PNU가 19자리 숫자가 아니면 422 `VALIDATION_ERROR`(`details.fields.pnu`), `parcel`에 없으면 404 `NO_HISTORY`(메시지 "이 필지에는 인허가 기록이 없어요." — T-111부터 식품 밖 종류도 적재해 "식품 업소"를 뺐다), DB 실패 503
@@ -155,7 +155,8 @@
 - **`license_kinds`** (T-132, ADR-033 — 업종 이름·그룹은 서버 값으로 화면에 보낸다): 이 응답의 기록(`history_without_floor`)에 나오는 업종(인허가 종류)을 **응답에 한 번** 준다. 층 이력 응답에도 같은 필드가 있다(그 응답의 `history` 기준)
   - (T-133) 필지 응답은 층 목록의 영업 중 업종(`floors[].open_now_license_types`)도 함께 넣는다 — 기록 목록과 층 목록에 나오는 종류의 합집합
   - 기록에는 종류 코드 `license_type`만 있다. 화면은 `license_kinds`로 코드 → 항목을 찾아 이름을 쓴다(웹에 업종 상수를 두지 않는다 — `apps/web/tests/unit/license-kinds.test.ts`)
-  - 항목 `{code, name, label, group: {code, name}}`: `code` = 종류 코드, `name` = 원천 개방서비스 이름(`일반음식점`, `제과점영업`), `label` = 화면 이름 — 등록표 키 `label`, 없으면 `name`과 같다(지금 `label`을 따로 둔 종류는 `bakery` "제과점"뿐 — T-132 전 타임라인 문구 그대로), `group` = 업종 그룹(docs/40 §13.3)
+  - 항목 `{code, name, label, group: {code, name, shape}}`: `code` = 종류 코드, `name` = 원천 개방서비스 이름(`일반음식점`, `제과점영업`), `label` = 화면 이름 — 등록표 키 `label`, 없으면 `name`과 같다(지금 `label`을 따로 둔 종류는 `bakery` "제과점"과 `pc_room` "PC방"), `group` = 업종 그룹(docs/40 §13.3)
+  - `group.shape`(T-111): 화면이 그룹 이름 앞에 그리는 모양 — `circle`·`triangle`·`square`·`diamond`·`star` 중 하나, 그룹마다 다르다(등록표 `[[group]]`의 `shape`, docs/03 D1.1). 그룹을 색이 아니라 글자와 모양으로 가른다(docs/40 §1-5·§13.3). 웹은 모양 이름 → 그림만 갖고 어느 그룹이 어느 모양인지는 이 값으로만 안다
   - 순서는 등록표 순서, 같은 종류는 한 번만. 기록이 없으면 `[]`
   - 값은 API 프로세스가 읽은 **저장소 등록표**(`app/location/license_kinds.toml`, `kinds.registry()`)에서 만든다. DB 사본 `license_kind`는 참조 무결성용이라 `label`이 없다(docs/04 §2)
   - 기록의 종류가 등록표에 없으면(DB를 새 등록표로 동기화했는데 API 프로세스는 아직 옛 등록표인 배포 사이 등) **그 종류는 목록에 넣지 않는다**. 기록은 `license_type` 코드 그대로 나가고 응답은 200이다. 이름을 지어내지 않고(ADR-003) 오류로 만들지도 않는다 — 그 요청에서 찾지 못한 코드만 경고 로그(`places: license kind not in registry (…)`)에 남긴다. 화면은 그 기록의 업종 이름을 비우고 코드를 보여 주지 않는다(docs/40 §4.4-5)
@@ -177,7 +178,12 @@
   }],
   "ho_groups": [{"ho": "101", "record_ids": [1032, 2210]}],
   "license_kinds": [{"code": "general_restaurant", "name": "일반음식점", "label": "일반음식점",
-                     "group": {"code": "food", "name": "음식점·제과점"}}],
+                     "group": {"code": "food", "name": "음식점·제과점", "shape": "circle"}}],
+  "base_rate_kinds": [
+    {"code": "general_restaurant", "name": "일반음식점", "label": "일반음식점", "group": {"code": "food", "name": "음식점·제과점", "shape": "circle"}},
+    {"code": "rest_restaurant", "name": "휴게음식점", "label": "휴게음식점", "group": {"code": "food", "name": "음식점·제과점", "shape": "circle"}},
+    {"code": "bakery", "name": "제과점영업", "label": "제과점", "group": {"code": "food", "name": "음식점·제과점", "shape": "circle"}}
+  ],
   "base_rate": {
     "display": true, "hidden_reason": null, "floor_scale": "single",
     "prior_closures_now": 4, "bucket": "4+",
@@ -194,6 +200,10 @@
 - `summary`: `floor_summary`(docs/10 §7.1)
 - `history`: 층 이력(docs/10 §7.1). 응답 크기 제한 없음(위 필지 응답과 같은 원칙). 한 층키의 기록은 최대 2,370건이다(2026-10 데이터)
 - `license_kinds`(T-132): 필지 응답의 `license_kinds`와 같다 — 이 층 이력 `history`에 나오는 종류, 등록표 순서, 등록표에 없는 종류는 빠진다
+- `base_rate_kinds`(T-111, 2026-12-08): 기준율 카드가 쓰는 기록의 업종 — 기준율 그룹(`food3`)에 속한 종류, 등록표 순서. `/stats/model-card`의 `base_rate_kinds`와 같은 값이고 항목 모양은 `license_kinds`와 같다. 이 층 기록과 상관없이 늘 준다(등록표 값)
+  - 화면은 이것으로 두 가지를 정한다(docs/40 §4.4-3): (1) `history`에 이 종류의 기록이 하나도 없으면(표시 전용 종류만 있는 층 — 2026-12 실측 33,992곳, docs/80 T-111) 기준율 카드를 숨긴다 — 그 층의 `base_rate`는 `G` 기록 없이 단독·0회 버킷으로 나가기 때문이다(docs/10 §7.0). (2) 카드에 쓰는 기준 문구("{그룹 이름} 기록 기준")의 그룹 이름
+  - 층마다 따로 세는 값을 더하지 않고 `history`에서 센다 — `history`가 이 층의 `H` 전부이고(자르지 않는다), 기준율 그룹 기록 = `H ∩ G`(docs/10 §7.0)
+  - 이 필드가 생기기 전 응답(캐시 1일)에는 없다 — 화면은 그때 카드를 지금처럼 보여 주고 기준 문구만 뺀다
 - `bulk_closure_detail`(T-022, 2026-10-14): `bulk_closure = true`인 기록에 `closure_surge_day`의 그날(셈 묶음 = 기록 종류의 셈 묶음 — 등록표 `base_rate_group`, 없으면 `display_only`(docs/10 §5, T-111), 관할 = 기록의 `jurisdiction_code`, 날짜 = `closed_on`) `jurisdiction_label`·`closure_count`. 건수는 그 셈 묶음의 종류만 센 값이다(식품 기록이면 식품 3종 건수). 화면 배지 설명 "이날 {관할 이름}에서 … 처리됐어요({n}건)"(docs/40 §4.4)에 쓴다. `bulk_closure = false`이면 `null`. 관할 이름을 정할 수 없었으면(`jurisdiction_label`이 NULL) `jurisdiction_label: null`이고 건수는 그대로 준다. 필지 응답의 `history_without_floor`에도 같은 필드가 있다
 - `status_label`(T-111, 2026-12-08): 기록 상태의 화면 이름. **`status = 'other'`인 기록만 값이 있다** — 원문 `영업상태명` `취소/말소/만료/정지/중지` → `"등록취소"`, `제외/삭제/전출` → `"전출"`(docs/03 D1.1, 2026-12-06 사용자 결정. 두 원문이 모두 `other`라 화면이 원문 없이는 가를 수 없다). 그 밖의 상태(`open`·`closed`·`suspended`)는 `null`이다 — 화면이 `status`로 이름을 정한다(지금처럼). 식품 3종은 `other`를 받지 않으므로(DV5) 늘 `null`이다. 필지 응답의 `history_without_floor`에도 같은 필드가 있다. 원문(`status_raw`)은 내보내지 않는다
   - 등록취소 기록의 `closed_on`은 화면용 끝 날짜다(폐업일자, 없으면 인허가취소일자 — docs/03 D1.1). `other` 기록의 `tenure_days`는 `closed_on − opened_on`이고, 끝 날짜를 모르면(`closed_on`이 없으면) `null`이다 — 폐업인데 폐업일이 없는 기록과 같다(ADR-003. 영업 중·휴업만 끝을 기준일로 본다 — 웹 `recordEnd`와 같은 규칙). 기간을 어떻게 그릴지는 화면 PR
@@ -233,13 +243,17 @@
   "method_version": "2026.10.1",
   "model_card": {"data": {"snapshot_label": "2026-10", "as_of": "2026-10-07"}, "base_rates": [], "logit": {}, "out_of_time": {}},
   "base_rate_kinds": [
-    {"code": "general_restaurant", "name": "일반음식점", "label": "일반음식점", "group": {"code": "food", "name": "음식점·제과점"}},
-    {"code": "rest_restaurant", "name": "휴게음식점", "label": "휴게음식점", "group": {"code": "food", "name": "음식점·제과점"}},
-    {"code": "bakery", "name": "제과점영업", "label": "제과점", "group": {"code": "food", "name": "음식점·제과점"}}
+    {"code": "general_restaurant", "name": "일반음식점", "label": "일반음식점", "group": {"code": "food", "name": "음식점·제과점", "shape": "circle"}},
+    {"code": "rest_restaurant", "name": "휴게음식점", "label": "휴게음식점", "group": {"code": "food", "name": "음식점·제과점", "shape": "circle"}},
+    {"code": "bakery", "name": "제과점영업", "label": "제과점", "group": {"code": "food", "name": "음식점·제과점", "shape": "circle"}}
   ],
   "coverage": {"record_count": 702057, "parcel_count": 157898, "data_as_of": "2026-10-07",
                "record_breakdown": {"total": 704116, "without_pnu": 748, "no_fixed_place": 1354,
-                                    "without_pnu_and_no_fixed_place": 43, "suppressed": 0}},
+                                    "without_pnu_and_no_fixed_place": 43, "suppressed": 0},
+               "license_kinds": [
+                 {"code": "general_restaurant", "name": "일반음식점", "label": "일반음식점", "group": {"code": "food", "name": "음식점·제과점", "shape": "circle"}},
+                 {"code": "beauty", "name": "미용업", "label": "미용업", "group": {"code": "living", "name": "미용·이용", "shape": "triangle"}}
+               ]},
   "search_match": {
     "measured_on": "2026-10-14", "seed": 20261013, "remeasure": false,
     "population": 407816, "sample_size": 2000,
@@ -271,6 +285,7 @@
     - 항상 `record_count = total − without_pnu − no_fixed_place + without_pnu_and_no_fixed_place − suppressed`(테스트로 검사)
   - 같은 날 로컬 DB에서 잰 차이(2026-12-01): `license_record` 전체 704,116건 = `H` 702,057건 + `pnu` 없음 748건 + 고정 자리 없음 1,354건 − 둘 다 43건. 고정 자리가 없는 기록만 있는 `pnu` 84곳은 `parcel`에 없어 필지 수(157,898)에 들지 않는다(전체 `pnu` 157,982곳)
   - `data_as_of` = 장소 응답의 `data_as_of`와 같은 값(검증된 최신 스냅샷의 원천 갱신 시점 중 가장 이른 날, 한국 시간)
+  - `license_kinds` (T-111, 2026-12-08): `H`에 기록이 1건 이상 있는 업종, 등록표 순서, 항목 모양은 장소 응답 `license_kinds`와 같다. 홈 데이터 규모 문구와 방법론 출처·한계 문구의 업종 목록을 등록표 값으로 만든다(docs/40 §13.6 — 범위를 웹에 박지 않는다). 요청 때 센다(`record_count`와 같은 집합) — 등록표 `active`가 아니라 실제로 화면에 보이는 기록의 종류다(`active = false`로 적재를 멈춰도 남은 기록은 보인다). 등록표에 없는 종류(배포 사이)는 넣지 않는다(장소 응답과 같은 규칙)
   - 검증된 스냅샷이 없으면 `null`
 - `Cache-Control: public, max-age=300`. DB 오류는 503 `SERVICE_UNAVAILABLE`
 
