@@ -51,7 +51,7 @@
 
 - **적재(`active`)** (2026-12-07 사용자 결정 — T-111 범위): 미용업·이용업·노래연습장업·PC방 4종을 표시 전용으로 적재한다. 약국·안경업은 `active = false`(DV6 실패 — docs/80 T-111). **노래연습장업은 등록표 `active = false`로 남겼다**(T-111 구현, 2026-12-08): 등록표 규칙상 적재하는 종류는 데이터셋 번호가 있어야 하는데(docs/04 `license_kind.dataset`, 번호를 지어내지 않는다 — AGENTS.md §2.3) 노래연습장업 번호를 아직 포털에서 확인하지 않았다(아래 표 🔎). 번호를 확인하면 등록표 `dataset`과 `active = true` 두 값만 고치면 된다 — 형식·내부 키·시험은 T-111에서 함께 했다(`docs/runbooks/add-license-kind.md`)
 - **업종 그룹 화면 이름** (2026-12-08 사용자 결정): `living`(미용업·이용업) "미용·이용", `culture`(노래연습장업·PC방) "노래방·PC방". 코드는 원천 분류 그대로 둔다 — 같은 분류의 종류(예: 생활의 세탁업)를 더할 때 그룹 코드를 바꾸지 않게. `health`(약국·안경업)는 적재하지 않아 이름을 정하지 않았다(TODO 🧑)
-- **업종 그룹 모양** (T-111 화면 PR, 2026-12-08 — 구현 중 정함): 등록표 `[[group]]`마다 `shape`(`circle`·`triangle`·`square`·`diamond`·`star` 중 하나, 그룹끼리 겹치지 않는다 — 읽기에서 검사)를 둔다. 화면이 그룹 이름 앞에 그리는 모양이다(색만으로 가르지 않는다 — docs/40 §13.3, 응답 `group.shape` docs/30 §2). `food` `circle`, `living` `triangle`, `culture` `diamond`, `health` `square`(적재하지 않는 그룹 — 네모는 건물 단면의 "영업 중" 표시(채운 네모, docs/40 §13.2)와 겹쳐 지금 보이는 그룹에 쓰지 않았다). 그룹을 더할 때 남은 모양 중 하나를 고르고, 모양이 모자라면 웹 `GroupMark`와 `kinds.GROUP_SHAPES`에 함께 더한다. DB 사본(`license_kind`)에는 그룹이 없어 옮기지 않는다
+- **업종 그룹 모양** (T-111 화면 PR, 2026-12-08 — 구현 중 정하고 2026-12-08 사용자 승인): 등록표 `[[group]]`마다 `shape`(`circle`·`triangle`·`square`·`diamond`·`star` 중 하나, 그룹끼리 겹치지 않는다 — 읽기에서 검사)를 둔다. 화면이 그룹 이름 앞에 그리는 모양이다(색만으로 가르지 않는다 — docs/40 §13.3, 응답 `group.shape` docs/30 §2). `food` `circle`, `living` `triangle`, `culture` `diamond`, `health` `square`(적재하지 않는 그룹 — 네모는 건물 단면의 "영업 중" 표시(채운 네모, docs/40 §13.2)와 겹쳐 지금 보이는 그룹에 쓰지 않았다). 그룹을 더할 때 남은 모양 중 하나를 고르고, 모양이 모자라면 웹 `GroupMark`와 `kinds.GROUP_SHAPES`에 함께 더한다. DB 사본(`license_kind`)에는 그룹이 없어 옮기지 않는다
 
 | 종류 (등록표 코드) | 데이터셋 | 비고 |
 |---|---|---|
