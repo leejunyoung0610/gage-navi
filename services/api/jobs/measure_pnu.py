@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.address.pnu import LegalDongIndex
 from app.address.pnu_report import FAILURE_REASONS, PnuStats, measure, render_report
 from app.core.db import get_engine
-from app.location.ingest.license_file import JIBUN_ADDR, ROAD_ADDR, SOURCE_TZ
+from app.location.ingest.license_file import JIBUN_ADDR, JURISDICTION, ROAD_ADDR, SOURCE_TZ
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_OUT = REPO_ROOT / "reports" / "pnu_failures.md"
@@ -31,10 +31,11 @@ WHERE status IN ('loaded', 'validated')
 ORDER BY license_type, id DESC
 """
 _ADDRESSES = """
-SELECT coalesce(payload->>:jibun, ''), coalesce(payload->>:road, ''), count(*)
+SELECT coalesce(payload->>:jibun, ''), coalesce(payload->>:road, ''),
+       coalesce(payload->>:jurisdiction, ''), count(*)
 FROM license_raw
 WHERE snapshot_id = ANY(:ids)
-GROUP BY 1, 2
+GROUP BY 1, 2, 3
 """
 
 
@@ -49,10 +50,15 @@ async def collect(engine: AsyncEngine) -> tuple[PnuStats, list[str], int]:
         snapshots = list(await conn.execute(text(_SNAPSHOTS)))
         rows = await conn.execute(
             text(_ADDRESSES),
-            {"jibun": JIBUN_ADDR, "road": ROAD_ADDR, "ids": [row[0] for row in snapshots]},
+            {
+                "jibun": JIBUN_ADDR,
+                "road": ROAD_ADDR,
+                "jurisdiction": JURISDICTION,
+                "ids": [row[0] for row in snapshots],
+            },
         )
         stats = measure(
-            ((str(jibun), str(road), int(count)) for jibun, road, count in rows),
+            ((str(jibun), str(road), str(code), int(count)) for jibun, road, code, count in rows),
             LegalDongIndex.from_rows(dongs),
         )
     labels = [f"{license_type} #{snapshot_id}" for snapshot_id, license_type, _ in snapshots]

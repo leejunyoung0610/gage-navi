@@ -9,14 +9,16 @@
 
 경우: 층이 지번 꼬리에 / 도로명 상세에만 / 주소에 없음, 층 컬럼만(docs/10 §3.1) / 주소와 다름 /
 범위 밖, 영업상태 값마다, 등록취소의 끝 날짜(폐업일자 / 인허가취소일자 / 모름), 폐업인데
-폐업일자 없음, 자리표시 날짜, `서울특별시`로 시작하지 않는 주소, 지번 정규식 불일치, 파일 안에서
-중복인 관리번호.
+폐업일자 없음, 자리표시 날짜, 서울 밖 주소(docs/10 §1.1), 지번 정규식 불일치, 파일 안에서
+중복인 관리번호. T-138: 옛 지번 표기(시도·구 없음, 번지를 붙여 씀, 구가 적힌 옛 표기), 동 이름
+뒤에 읽을 번지가 없음, 같은 이름의 법정동이 여러 구에 있는 동, 꼬리가 `번지 N호`인 지번.
 """
 
 import argparse
 import csv
 import io
 import json
+import re
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
@@ -24,7 +26,8 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from app.address.pnu import parse_jibun
+from app.address.jurisdiction import jurisdiction_sigungu
+from app.address.pnu import is_seoul_address, parse_jibun
 from app.location.ingest.file_measure import kind_for_file
 from app.location.ingest.kind_format import KindFormatError, column_plan, read_header
 from app.location.ingest.license_file import has_seoul_address, inspect_file, iter_rows
@@ -45,6 +48,11 @@ from app.location.source_columns import (
 )
 
 PHONE = "전화번호"
+# 같은 이름의 법정동이 여러 구에 있는 동(`국토교통부_전국 법정동_20260630.csv`에서 서울 467개 중
+# 이 둘뿐). 관악구 `신사동`은 법정동이 아니라 행정동이다 — docs/10 §2.1
+SAME_NAME_DONGS = {"신사동": ("은평구", "관악구", "강남구"), "신정동": ("마포구", "양천구")}
+_GLUED_NUMBER = re.compile(r"(?:산\s*)?\d")
+_BUNJI_HO = re.compile(r"번지\s*\d+\s*호")
 DEFAULT_OUT = Path(__file__).resolve().parents[1] / "tests" / "unit" / "data" / "license_files"
 MANIFEST = "manifest.json"
 
@@ -64,6 +72,13 @@ class Facts:
     cancelled_on: date | None
     opened_placeholder: bool
     duplicate_mgmt_no: bool  # 파일 순서로 처음 중복되는 관리번호와 같다
+    jibun_legacy: bool = False  # 옛 표기 규칙으로 읽음 (docs/10 §2.1)
+    sigungu_filled: bool = False  # 구를 관할 코드로 채움
+    glued_number: bool = False  # 동 이름에 번지를 붙여 씀
+    no_number: bool = False  # 동 이름으로 시작하지만 뒤에 읽을 번지가 없음(번지 없음·5자리 등)
+    dong: str | None = None  # (구, 동) — 읽었을 때
+    sigungu: str | None = None
+    bunji_ho: bool = False  # 부번 없이 읽었고 꼬리가 `번지 N호`로 시작
 
 
 Rule = tuple[str, Callable[[Facts], bool], int]
@@ -116,11 +131,45 @@ def rules(kind: LicenseKind, statuses: list[str]) -> list[Rule]:
         ),
         ("폐업인데 폐업일자 없음", lambda f: f.status == "폐업" and f.closed_on is None, 1),
         ("인허가일자 자리표시", lambda f: f.opened_placeholder, 1),
-        ("주소: 서울특별시로 시작하지 않음", lambda f: not f.seoul, 2),
+        ("주소: 서울 밖(docs/10 §1.1)", lambda f: not f.seoul, 2),
         ("주소: 지번 정규식 불일치(서울 행)", lambda f: f.seoul and not f.jibun_parsed, 2),
         ("관리번호: 파일 안에서 중복", lambda f: f.duplicate_mgmt_no, 2),
+        # T-138 옛 지번 표기 (docs/10 §2.1)
+        (
+            "옛 표기: 시도·구 없음(구 = 관할 코드)",
+            lambda f: f.seoul and f.sigungu_filled and not f.glued_number,
+            2,
+        ),
+        (
+            "옛 표기: 번지를 동 이름에 붙여 씀",
+            lambda f: f.seoul and f.jibun_legacy and f.glued_number,
+            2,
+        ),
+        ("옛 표기: 구가 적힘", lambda f: f.seoul and f.jibun_legacy and not f.sigungu_filled, 1),
+        ("지번: 동 이름 뒤에 읽을 번지가 없음(서울 행)", lambda f: f.seoul and f.no_number, 1),
+        ("지번: 부번 없음, 꼬리가 `번지 N호`", lambda f: f.seoul and f.bunji_ho, 1),
+        (
+            "지번: 같은 이름 동, 구가 적히지 않음(구 = 관할 코드)",
+            lambda f: f.sigungu_filled and f.dong in SAME_NAME_DONGS,
+            1,
+        ),
+    ]
+    chosen += [
+        (f"지번: 같은 이름 동 {dong}({sigungu})", _same_name(dong, sigungu), 1)
+        for dong, sigungus in SAME_NAME_DONGS.items()
+        for sigungu in sigungus
     ]
     return chosen
+
+
+def _same_name(dong: str, sigungu: str) -> Callable[[Facts], bool]:
+    return lambda f: f.seoul and (f.dong, f.sigungu) == (dong, sigungu)
+
+
+def _glued(jibun: str, dong: str) -> bool:
+    """동 이름 바로 뒤에 번지(또는 `산` + 번지)가 띄어쓰기 없이 붙어 있다."""
+    at = jibun.find(dong)
+    return at >= 0 and _GLUED_NUMBER.match(jibun, at + len(dong)) is not None
 
 
 def _address_floor(facts: Facts) -> str | None:
@@ -136,7 +185,9 @@ def facts(row: dict[str, str], plan: Mapping[str, str | None], duplicated: bool)
         source = plan.get(column)
         return "" if source is None else row[source]
 
-    parts = parse_jibun(row[JIBUN_ADDR] or None)
+    fallback = jurisdiction_sigungu(row[JURISDICTION])
+    parts = parse_jibun(row[JIBUN_ADDR] or None, fallback)
+    jibun = " ".join(row[JIBUN_ADDR].split())
     ground, basement = value(FLOOR_COLUMN_GROUND), value(FLOOR_COLUMN_BASEMENT)
     return Facts(
         seoul=has_seoul_address(row),
@@ -150,6 +201,13 @@ def facts(row: dict[str, str], plan: Mapping[str, str | None], duplicated: bool)
         cancelled_on=parse_date(value(CANCELLED_ON)),
         opened_placeholder=parse_date(value(OPENED_ON)) in PLACEHOLDER_DATES,
         duplicate_mgmt_no=duplicated,
+        jibun_legacy=parts is not None and parts.legacy,
+        sigungu_filled=parts is not None and parts.sigungu_filled,
+        glued_number=parts is not None and parts.legacy and _glued(jibun, parts.dong),
+        no_number=parts is None and bool(jibun) and is_seoul_address(jibun, "", fallback),
+        dong=None if parts is None else parts.dong,
+        sigungu=None if parts is None else parts.sigungu,
+        bunji_ho=parts is not None and parts.sub == 0 and _BUNJI_HO.match(parts.tail) is not None,
     )
 
 
@@ -237,7 +295,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     manifest = {
         "source_dir": args.dir.name,
-        "note": "T-131 픽스처. 원천 파일에서 아래 이유로 고른 행 그대로(전화번호만 지움). "
+        "note": "T-131·T-138 픽스처. 원천 파일에서 아래 이유로 고른 행 그대로(전화번호만 지움). "
         "python -m jobs.sample_license_fixtures로 만든다",
         "files": entries,
     }

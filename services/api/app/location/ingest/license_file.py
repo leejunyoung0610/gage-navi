@@ -17,10 +17,13 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.address.jurisdiction import jurisdiction_sigungu
+from app.address.pnu import is_seoul_address
 from app.location.kinds import Registry, StatsScopeError, ensure_stats_scope, registry
 
 # 컬럼 이름은 `source_columns`가 정본이다(T-131). 다른 모듈이 여기서도 읽으므로 다시 내보낸다
 from app.location.source_columns import JIBUN_ADDR as JIBUN_ADDR
+from app.location.source_columns import JURISDICTION as JURISDICTION
 from app.location.source_columns import MGMT_NO as MGMT_NO
 from app.location.source_columns import ROAD_ADDR as ROAD_ADDR
 from app.location.source_columns import SOURCE_UPDATED_AT as SOURCE_UPDATED_AT
@@ -29,7 +32,6 @@ ROLLED_BACK = "rolled_back"  # docs/04 data_snapshot.status (T-114)
 SOURCE_FILE = "license_file"
 
 REQUIRED_COLUMNS = (MGMT_NO, JIBUN_ADDR, ROAD_ADDR, SOURCE_UPDATED_AT)
-SEOUL_PREFIX = "서울특별시"
 
 # CP949를 먼저 시도한다 (docs/03 D1). UTF-8 파일은 CP949로 읽히지 않는 바이트가 나와 넘어간다.
 ENCODINGS = ("cp949", "utf-8-sig")
@@ -100,7 +102,10 @@ def iter_rows(path: Path, encoding: str) -> Iterator[dict[str, str]]:
 
 
 def has_seoul_address(row: dict[str, str]) -> bool:
-    return row[JIBUN_ADDR].startswith(SEOUL_PREFIX) or row[ROAD_ADDR].startswith(SEOUL_PREFIX)
+    """서울 행 (docs/10 §1.1, 정규화의 `seoul_mask`와 같은 정의). 옛 표기는 관할 코드를 본다."""
+    return is_seoul_address(
+        row[JIBUN_ADDR], row[ROAD_ADDR], jurisdiction_sigungu(row.get(JURISDICTION))
+    )
 
 
 def parse_source_time(value: str) -> datetime | None:
