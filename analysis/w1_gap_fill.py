@@ -106,8 +106,9 @@ DEFINITION_PUSHED = "2026-12-07T11:39:04Z"  # GitHub 저장소 활동 기록(bra
 SCRIPT_COMMIT = "T-110: W1 측정 스크립트·정의 해석(원천 파일 실행 전)"
 SCRIPT_AUTHORED = "2026-12-07 20:53:18 +0900"
 SCRIPT_PUSHED = "2026-12-07T11:53:20Z"  # GitHub 저장소 활동 기록(push)
-# PR을 연 뒤 채운다 (AGENTS.md §3 — 머지 전 브랜치 해시는 인용하지 않는다)
-DEFINITION_PR: int | None = None
+# 정의 커밋이 든 PR (AGENTS.md §3 — 머지 전 브랜치 해시는 인용하지 않는다)
+DEFINITION_PR: int | None = 80
+PR_URL = "https://github.com/leejunyoung0610/gage-navi/pull/{number}"
 
 Bar = tuple[int, int]  # [시작, 끝] 일 번호
 Key = tuple[str, str]  # (pnu, floor)
@@ -554,7 +555,11 @@ def render(
     action = ACTION_PASS if result.passed() else ACTION_FAIL
     zero = result.g1_zero()
     low, high = wilson_ci(zero, n)
-    pr = f"PR #{DEFINITION_PR}" if DEFINITION_PR is not None else "이 측정과 같은 PR"
+    pr = (
+        f"[PR #{DEFINITION_PR}]({PR_URL.format(number=DEFINITION_PR)})"
+        if DEFINITION_PR is not None
+        else "이 측정과 같은 PR"
+    )
     quartiles = " · ".join(percent(quantile(r, Fraction(q, 4))) for q in (1, 2, 3))
     food = result.food
     lines = [
