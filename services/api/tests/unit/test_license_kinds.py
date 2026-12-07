@@ -261,7 +261,7 @@ def test_unverified_dataset_is_left_empty_only_while_inactive() -> None:
         ),
         ('columns = { "소재지면적" = "" }', r"columns\.소재지면적: 비어 있지 않은"),
         ('columns = { "소재지면적" = "소재지면적" }', "이름이 같으면 적지 않아요"),
-        ('columns = { "소재지면적" = "총면적", "업태구분명" = "총면적" }', "두 번 쓸 수 없어요"),
+        ('columns = { "소재지면적" = "총면적", "업태구분명" = "총면적" }', "두 번 읽을 수 없어요"),
         ('absent_columns = "업태구분명"', "absent_columns: 글자 목록"),
         ('absent_columns = ["관리번호"]', "빠지면 기록을 만들 수 없는 컬럼이에요 \\(관리번호\\)"),
         ('absent_columns = ["지번주소"]', "빠지면 기록을 만들 수 없는"),
@@ -297,6 +297,63 @@ def test_unverified_dataset_is_left_empty_only_while_inactive() -> None:
 def test_invalid_format_keys_are_rejected(keys: str, message: str) -> None:
     with pytest.raises(RegistryError, match=message):
         parse_registry(_with_format("\n" + keys))
+
+
+@pytest.mark.parametrize(
+    "column",
+    ["개방자치단체코드", "관리번호", "영업상태명", "지번주소", "도로명주소", "데이터갱신시점"],
+)
+def test_columns_read_by_fixed_name_cannot_be_renamed(column: str) -> None:
+    """적재·실측·픽스처 잡이 원천 행을 내부 이름 그대로 읽는 컬럼은 이름을 바꿀 수 없다 (T-139).
+
+    `지번주소`를 바꾸면 등록표 검증은 통과하고 `iter_rows`의 필수 컬럼 검사에서 멈췄고,
+    `개방자치단체코드`를 바꾸면 적재 수(`has_seoul_address`)가 관할 코드 없이 옛 표기를 판정했다.
+    """
+    keys = f'\ncolumns = {{ "{column}" = "가상예시컬럼" }}'
+    with pytest.raises(RegistryError, match=rf"이름을 바꿀 수 없어요 \({column}\)"):
+        parse_registry(_with_format(keys))
+
+
+@pytest.mark.parametrize(
+    ("keys", "shared"),
+    [
+        # 이름을 바꾼 컬럼이 이름을 바꾸지 않은 다른 내부 컬럼과 같은 파일 컬럼을 읽는다
+        ('columns = { "소재지면적" = "사업장명" }', "사업장명 ← 소재지면적, 사업장명"),
+        # 선택 컬럼(인허가취소일자)도 파일에 있으면 읽는다
+        (
+            'columns = { "소재지면적" = "인허가취소일자" }',
+            "인허가취소일자 ← 소재지면적, 인허가취소일자",
+        ),
+        # 원천 층 컬럼이 내부 컬럼과 같은 파일 컬럼
+        (
+            'floor_columns = { ground = "사업장명", basement = "사용시작지하층" }',
+            "사업장명 ← 사업장명, floor_columns.ground",
+        ),
+        (
+            'columns = { "소재지면적" = "층" }\n'
+            'floor_columns = { ground = "사용시작지상층", basement = "층" }',
+            "층 ← 소재지면적, floor_columns.basement",
+        ),
+    ],
+    ids=["renamed-vs-unrenamed", "renamed-vs-optional", "floor-vs-unrenamed", "floor-vs-renamed"],
+)
+def test_one_source_column_cannot_be_read_twice(keys: str, shared: str) -> None:
+    """파일 컬럼 하나를 내부 컬럼 둘로 읽지 않는다(T-139). 예전에는 이름을 바꾼 컬럼끼리만 봤다."""
+    with pytest.raises(RegistryError, match=f"두 번 읽을 수 없어요: {re.escape(shared)}"):
+        parse_registry(_with_format("\n" + keys))
+
+
+def test_absent_or_renamed_away_columns_free_their_source_name() -> None:
+    """파일에 없다고 적었거나 다른 이름으로 읽는 내부 컬럼의 이름은 다른 컬럼이 써도 된다."""
+    reused = parse_registry(
+        _with_format('\ncolumns = { "소재지면적" = "업태구분명" }\nabsent_columns = ["업태구분명"]')
+    ).get("virtual_shop")
+    assert reused.source_column("소재지면적") == "업태구분명"
+    assert reused.source_column("업태구분명") is None
+    swapped = parse_registry(
+        _with_format('\ncolumns = { "소재지면적" = "업태구분명", "업태구분명" = "소재지면적" }')
+    ).get("virtual_shop")
+    assert dict(swapped.columns) == {"소재지면적": "업태구분명", "업태구분명": "소재지면적"}
 
 
 def test_candidate_kinds_stay_closed_until_t111() -> None:
