@@ -14,15 +14,25 @@ const LONG_LABEL = "가상특별시 가상구 아주긴이름의가상동 1234-5
 const LONG_NAME = "VirtualExampleRestaurantWithAVeryLongNameWithoutSpaces가상가게";
 
 // 업종 (docs/30 §2 `license_kinds`, T-132). 값은 등록표(services/api/app/location/license_kinds.toml)와 같게
-const FOOD_GROUP = { code: "food", name: "음식점·제과점" };
+const FOOD_GROUP = { code: "food", name: "음식점·제과점", shape: "circle" };
 const KINDS = [
   { code: "general_restaurant", name: "일반음식점", label: "일반음식점", group: FOOD_GROUP },
   { code: "rest_restaurant", name: "휴게음식점", label: "휴게음식점", group: FOOD_GROUP },
   { code: "bakery", name: "제과점영업", label: "제과점", group: FOOD_GROUP },
 ];
+// 표시 전용 종류 (T-111 — 기준율 그룹 없음). 그룹 이름·PC방 화면 이름은 2026-12-08 사용자 결정
+const LIVING_GROUP = { code: "living", name: "미용·이용", shape: "triangle" };
+const CULTURE_GROUP = { code: "culture", name: "노래방·PC방", shape: "diamond" };
+const DISPLAY_KINDS = [
+  { code: "beauty", name: "미용업", label: "미용업", group: LIVING_GROUP },
+  { code: "barber", name: "이용업", label: "이용업", group: LIVING_GROUP },
+  { code: "pc_room", name: "인터넷컴퓨터게임시설제공업", label: "PC방", group: CULTURE_GROUP },
+];
+const ALL_KINDS = [...KINDS, ...DISPLAY_KINDS]; // 등록표 순서
 
 // 응답 license_kinds: 기록에 나오는 종류만, 등록표 순서로 한 번씩
-const kindsOf = (rows) => KINDS.filter((kind) => rows.some((r) => r.license_type === kind.code));
+const kindsOf = (rows) =>
+  ALL_KINDS.filter((kind) => rows.some((r) => r.license_type === kind.code));
 
 const record = (i, extra = {}) => ({
   record_id: i,
@@ -71,7 +81,7 @@ const bigHistory = Array.from({ length: 2370 }, (_, i) => {
 
 // 필지 응답 license_kinds: 층 미상 기록과 층 목록의 영업 중 업종(T-133)에 나오는 종류
 const placeKindsOf = (rows, floors) =>
-  KINDS.filter(
+  ALL_KINDS.filter(
     (kind) =>
       rows.some((r) => r.license_type === kind.code) ||
       floors.some((f) => f.open_now_license_types.includes(kind.code)),
@@ -140,6 +150,68 @@ const tallPlace = {
   license_kinds: placeKindsOf([], tallFloors),
 };
 
+// 새 업종이 함께 있는 건물 (T-111 화면 — 가상 예시). 1층: 식당 + 미용실 + PC방 등록취소·전출,
+// 2층: 미용업·이용업만(기준율 그룹 기록이 없는 층 — 기준율 카드를 숨긴다)
+export const MIXED_PNU = "1121510700100470003";
+const mixedRecord = (id, extra) => ({
+  ...record(id),
+  name: `가상가게 ${id}`,
+  ho_list: [],
+  bulk_closure: false,
+  bulk_closure_detail: null,
+  stale_suspect: false,
+  status_label: null,
+  ...extra,
+});
+const mixedFloors = {
+  1: [
+    mixedRecord(20001, { name: "가상식당", biz_category: "한식", opened_on: "2016-04-01", closed_on: null, status: "open" }),
+    mixedRecord(20002, { name: "가상분식", biz_category: "분식", opened_on: "2009-03-01", closed_on: "2013-02-28", status: "closed" }),
+    mixedRecord(20003, { name: "가상미용실", license_type: "beauty", biz_category: "일반미용업", opened_on: "2013-06-01", closed_on: null, status: "open" }),
+    mixedRecord(20004, { name: "가상PC방", license_type: "pc_room", biz_category: null, opened_on: "2003-05-01", closed_on: "2008-11-30", status: "other", status_label: "등록취소" }),
+    mixedRecord(20005, { name: "가상PC방2", license_type: "pc_room", biz_category: null, opened_on: "2008-12-15", closed_on: null, status: "other", status_label: "전출" }),
+  ],
+  2: [
+    mixedRecord(20011, { name: "가상헤어", license_type: "beauty", biz_category: "일반미용업", opened_on: "2018-02-01", closed_on: null, status: "open" }),
+    mixedRecord(20012, { name: "가상이발소", license_type: "barber", biz_category: null, opened_on: "2001-07-01", closed_on: "2017-12-31", status: "closed" }),
+  ],
+}; // prettier-ignore
+const mixedFloorData = (floor) => {
+  const rows = mixedFloors[floor];
+  return {
+    ...floorData(floor, rows),
+    pnu: MIXED_PNU,
+    jibun_label: "가상특별시 가상구 가상동 300",
+    summary: {
+      record_count: rows.length,
+      records_since_2005: rows.length - 1,
+      open_now_count: rows.filter((r) => r.status === "open").length,
+      median_closed_tenure_days: 1460,
+      has_concurrent: floor === "1",
+      max_concurrent: 1,
+    },
+    ho_groups: [],
+    // 1층만 기간이 겹친다(식당·미용실) — 2층은 겹침 없음
+    notices: floor === "1" ? ["multiple_units_possible"] : [],
+    // 2층은 식품 기록이 없다 — API는 카드를 단독·0회로 준다(docs/10 §7.0), 화면이 숨긴다
+    base_rate: { ...baseRate("1"), floor_scale: "single", prior_closures_now: floor === "2" ? 0 : 1, bucket: floor === "2" ? "0" : "1" },
+  };
+}; // prettier-ignore
+const mixedPlaceFloors = [
+  { floor: "1", record_count: 5, open_now_count: 2, open_now_license_types: ["general_restaurant", "beauty"], last_closed_on: "2013-02-28" },
+  { floor: "2", record_count: 2, open_now_count: 1, open_now_license_types: ["beauty"], last_closed_on: "2017-12-31" },
+]; // prettier-ignore
+const mixedPlace = {
+  pnu: MIXED_PNU,
+  jibun_label: "가상특별시 가상구 가상동 300",
+  road_addr: "가상특별시 가상구 가상로 300",
+  location: null,
+  floors: mixedPlaceFloors,
+  records_without_floor: 0,
+  history_without_floor: [],
+  license_kinds: placeKindsOf([], mixedPlaceFloors),
+};
+
 const baseRate = (floor) =>
   floor === "B1"
     ? {
@@ -199,6 +271,7 @@ const floorData = (floor, rows = history) => ({
   },
   history: rows,
   license_kinds: kindsOf(rows),
+  base_rate_kinds: KINDS, // 기준율 그룹(food3) 종류 (T-111)
   ho_groups:
     rows !== history
       ? []
@@ -612,6 +685,8 @@ createServer((req, res) => {
             without_pnu_and_no_fixed_place: 10,
             suppressed: 5,
           },
+          // 이력에 보이는 기록의 업종 (T-111, 등록표 순서)
+          license_kinds: ALL_KINDS,
         },
       },
       meta: { request_id: META.request_id },
@@ -624,6 +699,9 @@ createServer((req, res) => {
     return send(res, 200, { data: regions, meta: { request_id: META.request_id } });
   }
   const floorMatch = /^\/api\/v1\/places\/(\d{19})\/floors\/([^/]+)$/.exec(path);
+  if (floorMatch && floorMatch[1] === MIXED_PNU && mixedFloors[floorMatch[2]]) {
+    return send(res, 200, { data: mixedFloorData(floorMatch[2]), meta: META });
+  }
   if (floorMatch && floorMatch[1] === PNU && ["B1", "1"].includes(floorMatch[2])) {
     return send(res, 200, { data: floorData(floorMatch[2]), meta: META });
   }
@@ -648,10 +726,13 @@ createServer((req, res) => {
   if (path === `/api/v1/places/${TALL_PNU}`) {
     return send(res, 200, { data: tallPlace, meta: META });
   }
+  if (path === `/api/v1/places/${MIXED_PNU}`) {
+    return send(res, 200, { data: mixedPlace, meta: META });
+  }
   return send(res, 404, {
     error: {
       code: "NO_HISTORY",
-      message: "이 필지에는 식품 업소 인허가 기록이 없어요.",
+      message: "이 필지에는 인허가 기록이 없어요.",
       details: {},
     },
     meta: { request_id: META.request_id },

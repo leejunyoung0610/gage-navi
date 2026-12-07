@@ -62,9 +62,7 @@ test("층 페이지 360px — 기준율 숨김(층 규모 검증 미통과)", as
 
 test("기록 없는 필지는 기준 월과 함께 안내", async ({ page }) => {
   await page.goto("/place/1121510700100480000");
-  await expect(
-    page.getByText("이 필지에는 2026년 11월 기준 식품 업소 인허가 기록이 없어요."),
-  ).toBeVisible();
+  await expect(page.getByText("이 필지에는 2026년 11월 기준 인허가 기록이 없어요.")).toBeVisible();
 });
 
 test.describe("층 연대기 그림 390px (T-108)", () => {
