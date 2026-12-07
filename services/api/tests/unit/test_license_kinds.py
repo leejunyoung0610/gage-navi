@@ -567,3 +567,13 @@ def test_license_kind_out_rejects_unknown_fields() -> None:
                 "dataset": "99999999",
             }
         )
+
+
+def test_display_only_kinds_are_those_without_a_base_rate_group() -> None:
+    """표시 전용 종류(T-140): 셈 묶음이 display_only인 종류 — 검증 실패를 따로 두는 종류다."""
+    parsed = parse_registry(VALID)
+    assert parsed.display_only(["virtual_food", "virtual_shop", "unlisted"]) == {
+        "virtual_shop",
+        "unlisted",
+    }
+    assert registry().display_only(FOOD3_KINDS) == frozenset()
