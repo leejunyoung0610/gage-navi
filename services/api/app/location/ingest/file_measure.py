@@ -18,7 +18,8 @@ from typing import Any
 
 import pandas as pd
 
-from app.address.pnu import LegalDongIndex, parse_jibun
+from app.address.jurisdiction import jurisdiction_sigungu
+from app.address.pnu import FAIL_DONG_NOT_FOUND, LegalDongIndex, is_seoul_address, parse_jibun
 from app.location.ingest.kind_format import column_plan, read_header, to_frame
 from app.location.ingest.license_file import inspect_file, iter_rows, parse_source_time
 from app.location.kinds import LicenseKind, Registry
@@ -35,6 +36,7 @@ from app.location.normalize.records import (
     normalize,
     parse_date,
     parse_record_date,
+    seoul_mask,
     status_map,
 )
 from app.location.normalize.validation import FAIL, build_validation
@@ -60,6 +62,16 @@ UNREGISTERED = "unregistered"
 _POINT = re.compile(r"POINT\(([-\d.]+) ([-\d.]+)\)")
 _ADDRESS_SOURCES = ("jibun_tail", "road_detail")
 _TOP = 5
+# PNU 실패의 남은 모양 (docs/10 §2.1 "남은 것"). 리포트 분류용 — 정규화에는 쓰지 않는다
+FORM_EMPTY = "지번주소 빈 값"
+FORM_NO_NUMBER = "동 이름 뒤에 읽을 번지가 없음(번지 없음·5자리 번지 등)"
+FORM_OTHER_SHAPE = "그 밖의 모양"
+FORM_ADMIN_DONG = "이름이 `…N동`·`…본동`(행정동 모양)"
+FORM_OTHER_NAME = "그 밖의 이름(번호 없는 행정동·도로명 등)"
+_ADMIN_DONG = re.compile(r".*(?:\d|본)동")
+# 부번 없이 PNU를 만들었고 꼬리가 `번지 N호`로 시작 — 옛 표기의 부번일 수 있다
+# (docs/10 §2.1 "남은 것"). `45-6 번지101호`처럼 부번이 적혀 있으면 세지 않는다
+_BUNJI_HO = re.compile(r"번지\s*\d+\s*호")
 
 
 @dataclass(frozen=True)
@@ -87,6 +99,16 @@ class ColumnFloor:
 
 
 @dataclass(frozen=True)
+class PnuBreakdown:
+    """서울 행의 PNU 결과를 모양별로 (법정동 파일로 잰 때만)."""
+
+    failed: Share  # DV6: 실패 / 서울 행
+    reasons: tuple[tuple[str, int], ...]  # 실패 사유 → 행
+    forms: tuple[tuple[str, str, int], ...]  # (사유, 모양, 행)
+    bunji_ho: int  # 부번 없이 PNU를 만들었고 꼬리가 `번지 N호`로 시작하는 행
+
+
+@dataclass(frozen=True)
 class FileMeasure:
     file_name: str
     size_bytes: int
@@ -105,7 +127,10 @@ class FileMeasure:
     placeholder_dates: tuple[tuple[str, int], ...]  # 날짜 컬럼 → 자리표시 값 행 수
     jibun_present: Share
     road_present: Share
-    jibun_parsed: Share  # 서울 행 중 지번 정규식(docs/10 §2.1)에 맞는 행
+    jibun_parsed: Share  # 서울 행 중 지번 정규식(docs/10 §2.1, 옛 표기 포함)으로 읽은 행
+    jibun_legacy: int  # 그중 옛 표기 규칙으로 읽은 행
+    jibun_sigungu_filled: int  # 그중 구를 관할 코드로 채운 행
+    pnu: PnuBreakdown | None  # 법정동 파일 없이 재면 None
     floor_address: Share  # 기록 중 주소에서 층을 읽은 것
     floor_address_2005: Share
     floor_any: Share  # 층 컬럼 포함
@@ -170,14 +195,15 @@ def _range(values: Iterable[float]) -> tuple[float, float] | None:
 
 def _column_floor(seoul: pd.DataFrame) -> ColumnFloor:
     both = agree = fills = present = 0
-    for jibun, road, ground, basement in zip(
+    for jibun, road, code, ground, basement in zip(
         seoul[JIBUN_ADDR],
         seoul[ROAD_ADDR],
+        seoul[JURISDICTION],
         seoul[FLOOR_COLUMN_GROUND],
         seoul[FLOOR_COLUMN_BASEMENT],
         strict=True,
     ):
-        parts = parse_jibun(jibun)
+        parts = parse_jibun(jibun, jurisdiction_sigungu(code))
         address = parse_floor(None if parts is None else parts.tail, road_detail(road)).floor
         columns = floor_from_columns(ground, basement)
         if columns is None:
@@ -190,6 +216,45 @@ def _column_floor(seoul: pd.DataFrame) -> ColumnFloor:
             agree += address == columns
     return ColumnFloor(
         from_columns=Share(present, len(seoul)), both=both, agree=Share(agree, both), fills=fills
+    )
+
+
+def _pnu_breakdown(seoul: pd.DataFrame, index: LegalDongIndex) -> PnuBreakdown:
+    """서울 행마다 PNU를 다시 만들어 실패를 모양별로 나눈다(정규화와 같은 함수)."""
+    reasons: Counter[str] = Counter()
+    forms: Counter[tuple[str, str]] = Counter()
+    bunji_ho = 0
+    for jibun, code in zip(seoul[JIBUN_ADDR], seoul[JURISDICTION], strict=True):
+        fallback = jurisdiction_sigungu(code)
+        parts = parse_jibun(jibun, fallback)
+        if parts is None:
+            reasons["regex_mismatch"] += 1
+            if not jibun.strip():
+                form = FORM_EMPTY
+            elif is_seoul_address(jibun, "", fallback):
+                form = FORM_NO_NUMBER
+            else:
+                form = FORM_OTHER_SHAPE
+            forms["regex_mismatch", form] += 1
+            continue
+        found = index.lookup(parts.full_name)
+        if found.failure is None:
+            bunji_ho += parts.sub == 0 and _BUNJI_HO.match(parts.tail) is not None
+            continue
+        reasons[found.failure] += 1
+        if found.failure == FAIL_DONG_NOT_FOUND:
+            form = FORM_ADMIN_DONG if _ADMIN_DONG.fullmatch(parts.dong) else FORM_OTHER_NAME
+            forms[found.failure, form] += 1
+        else:
+            forms[found.failure, found.failure] += 1
+    return PnuBreakdown(
+        failed=Share(sum(reasons.values()), len(seoul)),
+        reasons=tuple(sorted(reasons.items(), key=lambda item: (-item[1], item[0]))),
+        forms=tuple(
+            (reason, form, count)
+            for (reason, form), count in sorted(forms.items(), key=lambda item: (-item[1], item[0]))
+        ),
+        bunji_ho=bunji_ho,
     )
 
 
@@ -224,12 +289,10 @@ def measure_file(
         validation["passed"] = not validation["failed"]
 
     records = result.records
-    seoul_mask = frame[JIBUN_ADDR].str.startswith("서울특별시") | frame[ROAD_ADDR].str.startswith(
-        "서울특별시"
-    )
-    seoul = frame[seoul_mask]
+    in_seoul = seoul_mask(frame)  # 정규화와 같은 정의 (docs/10 §1.1)
+    seoul = frame[in_seoul]
     prefixes = Counter(
-        (jibun.split() or ["(빈 값)"])[0] for jibun in frame.loc[~seoul_mask, JIBUN_ADDR]
+        (jibun.split() or ["(빈 값)"])[0] for jibun in frame.loc[~in_seoul, JIBUN_ADDR]
     )
 
     opened_raw = frame[OPENED_ON].map(parse_date)
@@ -281,6 +344,9 @@ def measure_file(
         jibun_parsed=Share(
             stat.seoul_rows - stat.pnu_failures.get("regex_mismatch", 0), stat.seoul_rows
         ),
+        jibun_legacy=stat.jibun_legacy,
+        jibun_sigungu_filled=stat.jibun_sigungu_filled,
+        pnu=None if index is None else _pnu_breakdown(seoul, index),
         floor_address=Share(int(address_floor.sum()), len(records)),
         floor_address_2005=Share(int((address_floor & since_2005).sum()), int(since_2005.sum())),
         floor_any=Share(int(any_floor.sum()), len(records)),
@@ -403,7 +469,8 @@ def _summary_row(measure: FileMeasure) -> str:
         f"| {measure.kind.name} | {code} | {measure.rows:,} | {measure.seoul_rows:,} | "
         f"{len(measure.header)} | {measure.encoding} | {updated} | "
         f"{measure.floor_address_2005.percent()} | {measure.floor_any_2005.percent()} | "
-        f"{measure.ho.percent()} | {measure.jibun_parsed.percent()} | {failed} | {warned} |"
+        f"{measure.ho.percent()} | {measure.jibun_parsed.percent()} | "
+        f"{'—' if measure.pnu is None else measure.pnu.failed.percent()} | {failed} | {warned} |"
     )
 
 
@@ -413,8 +480,8 @@ def _detail(measure: FileMeasure) -> list[str]:
         "",
         f"- 크기 {measure.size_bytes:,}바이트, SHA-256 `{measure.sha256}`",
         f"- 인코딩 {measure.encoding}, 컬럼 {len(measure.header)}개, 행 {measure.rows:,}",
-        f"- 서울 행(지번·도로명 중 하나가 `서울특별시`로 시작) {measure.seoul_rows:,}, "
-        f"아닌 행 {measure.rows - measure.seoul_rows:,}",
+        f"- 서울 행(지번·도로명 중 하나가 `서울특별시`로 시작, 또는 옛 표기 예외 — docs/10 §1.1) "
+        f"{measure.seoul_rows:,}, 아닌 행 {measure.rows - measure.seoul_rows:,}",
     ]
     if measure.non_seoul_prefixes:
         prefixes = ", ".join(f"`{word}` {count:,}" for word, count in measure.non_seoul_prefixes)
@@ -437,7 +504,20 @@ def _detail(measure: FileMeasure) -> list[str]:
         f"(개방자치단체코드, 관리번호)로는 {measure.duplicate_key_rows:,}",
         f"- 지번주소 있음 {measure.jibun_present.text()}, 도로명주소 있음 "
         f"{measure.road_present.text()}",
-        f"- 지번 정규식(docs/10 §2.1)에 맞는 서울 행 {measure.jibun_parsed.text()}",
+        f"- 지번 정규식(docs/10 §2.1, 옛 표기 포함)으로 읽은 서울 행 {measure.jibun_parsed.text()}"
+        f" — 그중 옛 표기 규칙 {measure.jibun_legacy:,}"
+        f"(구를 관할 코드로 채움 {measure.jibun_sigungu_filled:,})",
+    ]
+    if measure.pnu is not None:
+        pnu = measure.pnu
+        reasons = ", ".join(f"`{reason}` {count:,}" for reason, count in pnu.reasons) or "없음"
+        lines.append(f"- PNU 실패(DV6) {pnu.failed.text()}: {reasons}")
+        lines += [f"  - `{reason}` — {form} {count:,}" for reason, form, count in pnu.forms]
+        lines.append(
+            f"  - 부번 없이 PNU를 만들었고 지번 꼬리가 `번지 N호`로 시작하는 행 {pnu.bunji_ho:,} "
+            "(`N호`가 옛 표기의 부번일 수 있다 — docs/10 §2.1 남은 것)"
+        )
+    lines += [
         f"- 층(주소) 전체 {measure.floor_address.text()}, 2005년 이후 개업 "
         f"{measure.floor_address_2005.text()}",
     ]
@@ -509,12 +589,13 @@ def render_report(
         "",
         "- 층 비율의 분모는 `license_record`에 들어갈 기록(서울 행 − DV4 격리)이고, 2005년 이후는 "
         "DV7과 같은 기준(인허가일자 2005-01-01 이후)이다",
-        "- 지번 정규식 비율의 분모는 서울 행이다. 법정동 조회까지 한 PNU 실패율(DV6)은 "
+        "- 서울 행은 docs/10 §1.1 정의(옛 표기 예외 포함, T-138)다. 지번 정규식 비율의 분모는 서울 "
+        "행이다. 법정동 조회까지 한 PNU 실패율(DV6)은 "
         + ("법정동 파일로 쟀다" if legal_dong else "법정동 파일 없이 재서 빠졌다"),
         "",
         "| 종류 | 등록표 | 행 | 서울 행 | 컬럼 | 인코딩 | 데이터 기준일 | 층(주소, 2005~) | "
-        "층(+층 컬럼, 2005~) | 호 | 지번 정규식 | DV 실패 | DV 경고 |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "층(+층 컬럼, 2005~) | 호 | 지번 정규식 | PNU 실패(DV6) | DV 실패 | DV 경고 |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
         *(_summary_row(measure) for measure in measures),
         "",
     ]

@@ -13,7 +13,8 @@ import numpy as np
 import numpy.typing as npt
 import pandas as pd
 
-from app.address.pnu import SIDO, LegalDongIndex, parse_jibun
+from app.address.jurisdiction import jurisdiction_sigungu
+from app.address.pnu import SIDO, LegalDongIndex, is_seoul_address, parse_jibun
 from app.location.kinds import LicenseKind, registry
 from app.location.normalize.bulk_closure import (
     CLOSED_ON,
@@ -49,7 +50,9 @@ from app.location.source_columns import Y as Y_COLUMN
 # 2026.12.1 (T-131): 날짜 자리표시 값, 등록취소·전출 영업상태(기준율 그룹 밖 종류만),
 # 등록취소의 끝 날짜, 원천 층 컬럼(`floor_columns`)을 더했다.
 # 식품 3종에 닿는 것은 자리표시 날짜뿐이다 — docs/03 D1.1
-PARSE_VERSION = "2026.12.1"
+# 2026.12.2 (T-138): 옛 지번 표기(시도·구 없음 → 관할 코드의 구, 띄어쓰기 없음, `서울시`·`서울`)와
+# 그 표기의 서울 행 판정(docs/10 §1.1·§2.1). 식품 3종(2026-12-03 파일)은 값이 바뀌지 않는다
+PARSE_VERSION = "2026.12.2"
 
 LICENSE_TYPE = "license_type"
 SNAPSHOT_ID = "snapshot_id"
@@ -108,6 +111,8 @@ class TypeStats:
     ho_conflict: int = 0
     surge_records: int = 0
     floor_from_columns: int = 0  # 주소에 층이 없어 원천 층 컬럼으로 정한 기록 (docs/10 §3.1)
+    jibun_legacy: int = 0  # 서울 행 중 옛 표기 규칙으로 지번을 읽은 행 (docs/10 §2.1)
+    jibun_sigungu_filled: int = 0  # 그중 주소에 구가 없어 관할 코드의 구를 쓴 행
 
 
 @dataclass(frozen=True)
@@ -233,6 +238,23 @@ def _sigungu_label(frame: pd.DataFrame) -> "pd.Series[str]":
     return counts.drop_duplicates(JURISDICTION).set_index(JURISDICTION)["name"]
 
 
+def seoul_mask(frame: pd.DataFrame) -> "pd.Series[bool]":
+    """서울 행 (docs/10 §1.1). 대부분은 `서울특별시` 접두로 정하고, 나머지 중 도로명주소가 빈
+    행만 옛 표기 규칙(`is_seoul_address`)으로 한 행씩 본다(서울 밖 후보는 파일마다 수천 행 이하).
+    """
+    seoul = frame[JIBUN_ADDR].str.startswith(SIDO) | frame[ROAD_ADDR].str.startswith(SIDO)
+    rest = ~seoul & (frame[ROAD_ADDR].str.strip() == "")
+    if rest.any():
+        legacy = [
+            is_seoul_address(jibun, "", jurisdiction_sigungu(code))
+            for jibun, code in zip(
+                frame.loc[rest, JIBUN_ADDR], frame.loc[rest, JURISDICTION_COLUMN], strict=True
+            )
+        ]
+        seoul.loc[rest] = np.asarray(legacy, dtype=bool)
+    return seoul.astype(bool)
+
+
 def _no_fixed_place(
     kind: "pd.Series[str]", category: "pd.Series[str]", rules: Mapping[str, frozenset[str]]
 ) -> "pd.Series[bool]":
@@ -273,7 +295,7 @@ def normalize(
         stat.category_counts = {str(k): int(v) for k, v in category_counts.to_dict().items()}
 
     # ---- 서울 밖 주소 행 제외 (docs/10 §1.1)
-    seoul = raw[JIBUN_ADDR].str.startswith(SIDO) | raw[ROAD_ADDR].str.startswith(SIDO)
+    seoul = seoul_mask(raw)
     _tally(stats, pd.DataFrame({"non_seoul_excluded": ~seoul}), raw[LICENSE_TYPE])
     frame = raw[seoul].reset_index(drop=True)
     kind = frame[LICENSE_TYPE]
@@ -300,16 +322,20 @@ def normalize(
     hos: list[list[str]] = []
     pnu_failure: list[str | None] = []
     abolished_only: list[bool] = []
+    legacy: list[bool] = []
+    filled: list[bool] = []
     floor_conflict: list[bool] = []
     ho_conflict: list[bool] = []
-    for jibun, road, ground, basement in zip(
+    for jibun, road, code, ground, basement in zip(
         frame[JIBUN_ADDR],
         frame[ROAD_ADDR],
+        frame[JURISDICTION_COLUMN],
         _optional(frame, FLOOR_COLUMN_GROUND),
         _optional(frame, FLOOR_COLUMN_BASEMENT),
         strict=True,
     ):
-        parts = parse_jibun(jibun)
+        # 주소에 구가 없을 때만 관할 코드의 구를 쓴다 (docs/10 §2.1 옛 표기)
+        parts = parse_jibun(jibun, jurisdiction_sigungu(code))
         failure: str | None = None
         pnu: str | None = None
         only_abolished = False
@@ -330,6 +356,8 @@ def normalize(
         pnus.append(pnu)
         pnu_failure.append(failure)
         abolished_only.append(only_abolished)
+        legacy.append(parts is not None and parts.legacy)
+        filled.append(parts is not None and parts.sigungu_filled)
         # 주소에서 층을 읽지 못했을 때만 원천 층 컬럼 (docs/10 §3.1).
         # 층 컬럼이 없는 종류는 빈 값이다
         from_columns = None if floor.floor is not None else floor_from_columns(ground, basement)
@@ -392,6 +420,8 @@ def normalize(
             "date_inversion": inversion,
             "pnu_failed": pd.Series(pnu_failure).notna(),
             "pnu_abolished_only": abolished_only,
+            "jibun_legacy": legacy,
+            "jibun_sigungu_filled": filled,
             "since_2005": since_2005,
             "since_2005_with_floor": since_2005 & has_floor,
             "with_coords": has_coords,

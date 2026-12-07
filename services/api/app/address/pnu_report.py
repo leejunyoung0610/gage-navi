@@ -11,13 +11,14 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from app.address.jurisdiction import jurisdiction_sigungu
 from app.address.pnu import (
     FAIL_AMBIGUOUS,
     FAIL_DONG_NOT_FOUND,
     FAIL_REGEX_MISMATCH,
-    SIDO,
     LegalDongIndex,
     build_pnu,
+    is_seoul_address,
     parse_jibun,
 )
 
@@ -56,35 +57,42 @@ class PnuStats:
         return None if percent is None else percent < THRESHOLD_PERCENT
 
 
-def is_seoul(jibun_addr: str, road_addr: str) -> bool:
-    """서울 필터: 두 주소 중 하나라도 `서울특별시`로 시작한다 (T-010 적재 기준과 같다)."""
-    return jibun_addr.startswith(SIDO) or road_addr.startswith(SIDO)
+def is_seoul(jibun_addr: str, road_addr: str, jurisdiction: str = "") -> bool:
+    """서울 필터 (docs/10 §1.1 — 적재 수(`has_seoul_address`)·정규화(`seoul_mask`)와 같은 정의).
+
+    두 주소 중 하나라도 `서울특별시`로 시작하거나, 도로명주소가 비었고 지번주소가 옛 표기로
+    시작한다.
+    """
+    return is_seoul_address(jibun_addr, road_addr, jurisdiction_sigungu(jurisdiction))
 
 
-def failure_group(reason: str, jibun_addr: str) -> str:
+def failure_group(reason: str, jibun_addr: str, jurisdiction: str = "") -> str:
     """실패 사례를 묶는 키. 조회 실패는 법정동 이름, 정규식 불일치는 숫자를 지운 주소 모양."""
     normalized = _WHITESPACE.sub(" ", jibun_addr).strip()
     if reason == FAIL_REGEX_MISMATCH:
         return _DIGITS.sub("N", normalized) if normalized else EMPTY_ADDRESS
-    parts = parse_jibun(normalized)
+    parts = parse_jibun(normalized, jurisdiction_sigungu(jurisdiction))
     return parts.full_name if parts is not None else normalized
 
 
-def measure(rows: Iterable[tuple[str, str, int]], index: LegalDongIndex) -> PnuStats:
-    """`rows`: `(지번주소, 도로명주소, 건수)`."""
+def measure(rows: Iterable[tuple[str, str, str, int]], index: LegalDongIndex) -> PnuStats:
+    """`rows`: `(지번주소, 도로명주소, 개방자치단체코드, 건수)`.
+
+    관할 코드는 시도·구 없는 옛 지번 표기에 구를 채울 때만 쓴다(docs/10 §2.1).
+    """
     stats = PnuStats()
-    for jibun_addr, road_addr, count in rows:
-        if not is_seoul(jibun_addr, road_addr):
+    for jibun_addr, road_addr, jurisdiction, count in rows:
+        if not is_seoul(jibun_addr, road_addr, jurisdiction):
             stats.non_seoul += count
             continue
         stats.total += count
-        result = build_pnu(jibun_addr, index)
+        result = build_pnu(jibun_addr, index, jurisdiction_sigungu(jurisdiction))
         if result.failure is None:
             if result.abolished_only:
                 stats.abolished_only += count
             continue
         stats.by_reason[result.failure] += count
-        key = (result.failure, failure_group(result.failure, jibun_addr))
+        key = (result.failure, failure_group(result.failure, jibun_addr, jurisdiction))
         stats.groups[key] += count
         stats.examples.setdefault(key, _WHITESPACE.sub(" ", jibun_addr).strip())
     return stats
