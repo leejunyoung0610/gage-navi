@@ -924,6 +924,8 @@ export interface components {
             closed_on: string | null;
             /** Status */
             status: string;
+            /** Status Label */
+            status_label: string | null;
             /** Tenure Days */
             tenure_days: number | null;
             /** Ho List */
@@ -1249,6 +1251,8 @@ export interface components {
             closed_on: string | null;
             /** Status */
             status: string;
+            /** Status Label */
+            status_label: string | null;
             /** Tenure Days */
             tenure_days: number | null;
             /** Ho List */

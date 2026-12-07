@@ -147,6 +147,8 @@ sudo dmesg -T | grep -iE 'out of memory|oom-kill|killed process' | tail -n 5
 
 확인할 출력: `exit=0`, 그리고 `dmesg` 줄 없음. `exit=137`이거나 `dmesg`에 `Out of memory` / `Killed process … (python)` 줄이 있으면 OOM이다 — 멈추고 두 출력과 `free -m` 마지막 몇 줄을 붙인다.
 
+> T-111(2026-12-08) 뒤 첫 적재: `ingest_legal_dong` 다음에 `deploy/job.sh sync_license_kinds`를 한 번 돌리고(등록표의 표시 전용 종류를 DB 사본에 넣는다), 아래 식품 3종 세 줄 뒤에 표시 전용 종류(미용업·이용업·PC방)의 적재 줄을 더한다 — 종류·파일 표와 명령은 `docs/runbooks/monthly-refresh.md` 0·2단계. 아래 확인 표는 식품 3종만 적재한 2026-10-21 측정이다(`alembic current`는 지금 `0013_surge_count_group (head)`)
+
 ```
 dc run --rm -T api alembic upgrade head
 dc run --rm -T api alembic current

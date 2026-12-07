@@ -116,8 +116,8 @@ CREATE INDEX license_record_closed_idx ON license_record (jurisdiction_code, clo
 -- 폐업 처리 급증일 (docs/10 §5, ADR-020). 정규화할 때마다 전체를 다시 만든다
 -- 셈 묶음(count_group)마다 따로 센다(T-111, 2026-12-07 사용자 결정): 같은 관할·같은 날이 두 묶음에서 함께 급증일일 수 있다
 CREATE TABLE closure_surge_day (
-  count_group        TEXT NOT NULL,      -- 셈 묶음: 기준율 그룹('food3') 또는 'display_only'(기준율 그룹이 없는 종류). 0013_surge_count_group(T-111) —
-                                         -- 0013 전의 행(식품 3종만 적재하던 때)은 'food3'으로 채웠다
+  count_group        TEXT NOT NULL DEFAULT 'food3',  -- 셈 묶음: 기준율 그룹('food3') 또는 'display_only'(기준율 그룹이 없는 종류). 0013_surge_count_group(T-111).
+                                         -- 0013 전의 행(식품 3종만 적재하던 때)과 셈 묶음을 적지 않는 쓰기는 'food3'. 정규화 잡은 늘 적는다
   jurisdiction_code  TEXT NOT NULL,
   closed_on          DATE NOT NULL,
   jurisdiction_label TEXT,               -- '마포구'. 그 셈 묶음의 그 관할 기록 주소에 가장 많이 나온 시군구 이름, 정할 수 없으면 NULL

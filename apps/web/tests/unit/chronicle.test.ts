@@ -21,6 +21,7 @@ const rec = (
   opened_on,
   closed_on,
   status: closed_on === null ? "open" : "closed",
+  status_label: null,
   tenure_days: null,
   ho_list: [],
   bulk_closure: false,

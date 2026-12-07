@@ -15,6 +15,7 @@ from app.location.places.build import (
     ho_groups,
     notices,
     scale_holds,
+    status_label,
     tenure_days,
 )
 
@@ -128,3 +129,22 @@ def test_ho_groups_need_two_records() -> None:
         replace(BASE, record_id=4, ho_list=("102",)),
     ]
     assert ho_groups(history) == [("101", [1, 2]), ("102", [2, 4])]
+
+
+def test_status_label_and_tenure_for_cancelled_and_transferred() -> None:
+    """`other`(등록취소·전출)의 화면 이름과 기간 (docs/30 §2, docs/03 D1.1 — T-111)."""
+    base = Record(
+        record_id=1, name="가상 예시", license_type="pc_room", biz_category=None,
+        opened_on=date(2014, 1, 1), closed_on=None, status="other", ho_list=(),
+        bulk_closure=False, stale_suspect=False, floor="1", surge_label=None, surge_count=None,
+        status_raw="취소/말소/만료/정지/중지",
+    )  # fmt: skip
+    assert status_label(base) == "등록취소"
+    assert tenure_days(base, date(2026, 10, 7)) is None  # 끝 날짜를 모른다
+    moved = replace(base, status_raw="제외/삭제/전출", closed_on=date(2015, 1, 1))
+    assert (status_label(moved), tenure_days(moved, date(2026, 10, 7))) == ("전출", 365)
+    assert status_label(replace(base, status="closed", status_raw="폐업")) is None
+    # 영업 중·휴업은 지금처럼 기준일까지
+    assert (
+        tenure_days(replace(base, status="suspended", status_raw="휴업"), date(2014, 1, 31)) == 30
+    )
