@@ -41,6 +41,7 @@ EXTRA = """
 [[group]]
 code = "virtual_group"
 name = "가상 예시 묶음"
+shape = "star"
 
 [[kind]]
 code = "virtual_shop"
@@ -179,8 +180,14 @@ def test_registry_line_alone_makes_the_kind_visible(
         "code": "virtual_shop",
         "name": "가상예시상점업",
         "label": "가상예시상점업",
-        "group": {"code": "virtual_group", "name": "가상 예시 묶음"},
+        "group": {"code": "virtual_group", "name": "가상 예시 묶음", "shape": "star"},
     } in data["license_kinds"]
+    # 기준율 카드의 기준 업종은 그대로 식품 3종이다 (T-111 — 화면이 카드를 숨길지 정하는 값)
+    assert [kind["code"] for kind in data["base_rate_kinds"]] == [
+        "general_restaurant",
+        "rest_restaurant",
+        "bakery",
+    ]
 
 
 def test_food3_values_stay_the_same(runs: dict[str, Any]) -> None:

@@ -2,7 +2,8 @@
 
 한 층에 식품 기록과 미용업·PC방 기록이 함께 있다. 응답에는 모두 나오고(`license_kinds`에 이름·그룹),
 기준율 카드의 과거 폐업 횟수·층 규모(통계)에는 식품 기록만 들어간다. 등록취소·전출 기록은
-`status_label`을 받는다. 필지·업소·날짜·기준율은 모두 가상 예시다. 등록표는 저장소 등록표다.
+`status_label`을 받는다. 2층에는 이용업 기록만 있다(표시 전용 종류만 있는 층 — 화면이 기준율 카드를
+숨기는 층, docs/40 §4.4-3). 필지·업소·날짜·기준율은 모두 가상 예시다. 등록표는 저장소 등록표다.
 """
 
 import asyncio
@@ -66,6 +67,19 @@ def _statements() -> list[str]:
             f"'{status}', '{raw}', '{opened}', {'NULL' if closed is None else repr(closed)}, "
             f"'{PNU}', '11215', '1', {str(bulk).lower()}, 'v')"
         )
+    # 2층: 이용업 폐업 기록 하나뿐 (표시 전용 종류만 있는 층)
+    statements.append(
+        "INSERT INTO license_record (id, license_type, mgmt_no, jurisdiction_code, name, "
+        "status, status_raw, opened_on, closed_on, pnu, sigungu_code, floor, bulk_closure, "
+        "parse_version) VALUES (9, 'barber', 'B0', '3040000', '가상 예시 B0', 'closed', '폐업', "
+        f"'2009-03-01', '2011-05-31', '{PNU}', '11215', '2', false, 'v')"
+    )
+    # 필지가 없는 미용업 기록·고정 자리가 없는 PC방 기록은 이력에 보이지 않는다(`H` 밖)
+    statements.append(
+        "INSERT INTO license_record (id, license_type, mgmt_no, jurisdiction_code, name, "
+        "status, status_raw, parse_version) VALUES "
+        "(10, 'beauty', 'H9', '3040000', '가상 예시 H9', 'open', '영업/정상', 'v')"
+    )
     card = json.dumps({"by_floor_scale": {"single": {"holds": True}}})
     statements.append(
         f"INSERT INTO model_card (snapshot_label, method_version, payload) "
@@ -111,7 +125,7 @@ def kind(code: str) -> dict[str, Any]:
         "code": code,
         "name": entry.name,
         "label": entry.label,
-        "group": {"code": group.code, "name": group.name},
+        "group": {"code": group.code, "name": group.name, "shape": group.shape},
     }
 
 
@@ -130,6 +144,18 @@ def test_floor_shows_food_and_display_records_with_their_kinds(api: TestClient) 
     assert data["license_kinds"] == [kind("general_restaurant"), kind("beauty"), kind("pc_room")]
     assert data["license_kinds"][1]["group"]["name"] == "미용·이용"
     assert data["license_kinds"][2]["group"]["name"] == "노래방·PC방"
+    # 그룹 모양은 그룹마다 다르다 (T-111 — 화면이 색 대신 글자·모양으로 가른다)
+    assert [entry["group"]["shape"] for entry in data["license_kinds"]] == [
+        "circle",
+        "triangle",
+        "diamond",
+    ]
+    # 기준율 카드의 기준 업종 (T-111): 이 층 기록과 상관없이 식품 3종, 등록표 순서
+    assert data["base_rate_kinds"] == [
+        kind("general_restaurant"),
+        kind("rest_restaurant"),
+        kind("bakery"),
+    ]
     # 급증일 설명은 기록 종류의 셈 묶음 행 (같은 관할·같은 날)
     assert history[2]["bulk_closure_detail"] == {
         "jurisdiction_label": "가상구",
@@ -160,6 +186,61 @@ def test_display_records_stay_out_of_the_base_rate_card(api: TestClient) -> None
     assert rate["primary"]["n"] == 800
 
 
+def test_display_only_floor_has_no_base_rate_kind_records(api: TestClient) -> None:
+    """표시 전용 종류만 있는 층 (docs/10 §7.0, docs/40 §4.4-3 — 2026-12-08 사용자 결정).
+
+    API는 기준율 카드를 그대로 준다(단독·0회 — `G` 기록이 없다). 화면은 `history`에
+    `base_rate_kinds` 종류가 없는 것을 보고 카드를 숨긴다. 이 시험은 화면이 그렇게 판단할 값이
+    응답에 있는지 본다.
+    """
+    response = api.get(f"/api/v1/places/{PNU}/floors/2")
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert [record["license_type"] for record in data["history"]] == ["barber"]
+    assert data["license_kinds"] == [kind("barber")]
+    stats_kinds = {entry["code"] for entry in data["base_rate_kinds"]}
+    assert stats_kinds == {"general_restaurant", "rest_restaurant", "bakery"}
+    assert not {record["license_type"] for record in data["history"]} & stats_kinds
+    summary, rate = data["summary"], data["base_rate"]
+    assert (summary["record_count"], summary["max_concurrent"]) == (1, 1)
+    assert (rate["floor_scale"], rate["prior_closures_now"], rate["bucket"]) == ("single", 0, "0")
+
+
+def test_coverage_lists_kinds_with_visible_records(
+    api: TestClient, migrated_db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """데이터 규모의 업종 목록 (docs/30 `coverage.license_kinds`, T-111): `H`에 기록이 있는 종류,
+    등록표 순서. 필지가 없는 기록만 있는 종류는 없다 — 여기서는 미용업이 다른 기록으로 들어 있다."""
+    from app.location.stats import router as stats_router
+
+    engine = create_async_engine(migrated_db_url, poolclass=NullPool)
+    monkeypatch.setattr(stats_router, "get_engine", lambda: engine)
+
+    async def run(statement: str) -> None:
+        async with engine.begin() as conn:
+            await conn.execute(text(statement))
+
+    # 시드의 모형 카드는 층 규모 판정만 든 가상 값이라 응답 형식에 맞지 않는다 → 지운다
+    asyncio.run(run("DELETE FROM model_card"))
+    coverage = api.get("/api/v1/stats/model-card").json()["data"]["coverage"]
+    assert coverage["record_count"] == 9  # 1층 8건 + 2층 1건 (필지 없는 10번은 빠진다)
+    assert coverage["license_kinds"] == [
+        kind("general_restaurant"),
+        kind("beauty"),
+        kind("barber"),
+        kind("pc_room"),
+    ]
+
+    # 보이는 기록이 숨겨지면 그 종류는 목록에서 빠진다
+    asyncio.run(run("INSERT INTO record_suppression (record_id, reason) VALUES (9, '가상')"))
+    coverage = api.get("/api/v1/stats/model-card").json()["data"]["coverage"]
+    assert [entry["code"] for entry in coverage["license_kinds"]] == [
+        "general_restaurant",
+        "beauty",
+        "pc_room",
+    ]
+
+
 def test_parcel_lists_display_kinds_on_the_building_section(api: TestClient) -> None:
     response = api.get(f"/api/v1/places/{PNU}")
     assert response.status_code == 200, response.text
@@ -171,6 +252,13 @@ def test_parcel_lists_display_kinds_on_the_building_section(api: TestClient) -> 
             "open_now_count": 2,
             "open_now_license_types": ["general_restaurant", "beauty"],
             "last_closed_on": "2012-03-31",
-        }
+        },
+        {
+            "floor": "2",
+            "record_count": 1,
+            "open_now_count": 0,
+            "open_now_license_types": [],
+            "last_closed_on": "2011-05-31",
+        },
     ]
     assert data["license_kinds"] == [kind("general_restaurant"), kind("beauty")]

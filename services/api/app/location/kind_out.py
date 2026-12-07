@@ -11,16 +11,20 @@ from collections.abc import Iterable
 
 from pydantic import BaseModel, ConfigDict
 
-from app.location.kinds import LicenseKind, Registry, registry
+from app.location.kinds import GroupShape, LicenseKind, Registry, base_rate_kinds, registry
 
 
 class KindGroupOut(BaseModel):
-    """업종 그룹 — 화면에서 업종을 묶어 보여 줄 단위 (docs/40 §13.3)."""
+    """업종 그룹 — 화면에서 업종을 묶어 보여 줄 단위 (docs/40 §13.3).
+
+    `shape`: 화면이 그룹 이름 앞에 그리는 모양(`kinds.GROUP_SHAPES`, 그룹마다 다르다 — T-111).
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     code: str
     name: str
+    shape: GroupShape
 
 
 class LicenseKindOut(BaseModel):
@@ -40,8 +44,18 @@ def kind_out(kind: LicenseKind, reg: Registry) -> LicenseKindOut:
         code=kind.code,
         name=kind.name,
         label=kind.label,
-        group=KindGroupOut(code=group.code, name=group.name),
+        group=KindGroupOut(code=group.code, name=group.name, shape=group.shape),
     )
+
+
+def base_rate_kinds_out(reg: Registry | None = None) -> list[LicenseKindOut]:
+    """기준율 그룹(`food3`)에 속한 종류, 등록표 순서 (층 응답 `base_rate_kinds`, docs/30 §2, T-111).
+
+    화면이 기준율 카드를 숨길지(이 층에 이 종류의 기록이 없으면)와 카드의 기준 문구를 정한다
+    (docs/40 §4.4-3). `/stats/model-card`의 `base_rate_kinds`와 같은 값이다(테스트로 검사).
+    """
+    current = reg if reg is not None else registry()
+    return [kind_out(current.get(code), current) for code in base_rate_kinds(current)]
 
 
 def registry_ordered(codes: Iterable[str], reg: Registry | None = None) -> list[str]:

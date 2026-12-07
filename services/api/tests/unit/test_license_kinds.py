@@ -10,12 +10,14 @@ import pytest
 from app.location.kind_out import (
     KindGroupOut,
     LicenseKindOut,
+    base_rate_kinds_out,
     license_kinds_out,
     registry_ordered,
 )
 from app.location.kinds import (
     DISPLAY_ONLY,
     FOOD3,
+    GROUP_SHAPES,
     REGISTERED_BASE_RATE_GROUPS,
     REGISTRY_PATH,
     FloorColumns,
@@ -35,6 +37,7 @@ VALID = """
 [[group]]
 code = "food"
 name = "가상 예시 묶음"
+shape = "circle"
 
 [[kind]]
 code = "virtual_food"
@@ -117,7 +120,7 @@ def test_valid_registry_parses() -> None:
     assert parsed.codes() == ("virtual_food", "virtual_shop")
     assert parsed.active_codes() == ("virtual_food",)
     assert parsed.members(FOOD3) == ("virtual_food",)
-    assert parsed.group("food") == KindGroup(code="food", name="가상 예시 묶음")
+    assert parsed.group("food") == KindGroup(code="food", name="가상 예시 묶음", shape="circle")
     assert parsed.get("virtual_food").label == parsed.label("virtual_food") == "가상 예시 식당"
     assert parsed.get("virtual_food").name == "가상 예시 음식점"
     # label이 없으면 화면 이름 = 원천 이름
@@ -142,7 +145,18 @@ def test_valid_registry_parses() -> None:
     [
         # 코드 중복
         (_replace('code = "virtual_shop"', 'code = "virtual_food"'), "종류 코드가 두 번"),
-        (VALID + '\n[[group]]\ncode = "food"\nname = "가상"\n', "그룹 코드가 두 번"),
+        (
+            VALID + '\n[[group]]\ncode = "food"\nname = "가상"\nshape = "star"\n',
+            "그룹 코드가 두 번",
+        ),
+        # 그룹 모양(T-111): 필수, 정한 모양 중 하나, 그룹끼리 겹치지 않는다
+        (_replace('shape = "circle"\n', ""), r"group\[0\]: 빠진 키 shape"),
+        (_replace('shape = "circle"', 'shape = "heart"'), r"group\[0\]\.shape: circle, triangle"),
+        (_replace('shape = "circle"', 'shape = ""'), r"group\[0\]\.shape: 비어 있지 않은"),
+        (
+            VALID + '\n[[group]]\ncode = "shop"\nname = "가상"\nshape = "circle"\n',
+            "그룹 모양 코드가 두 번",
+        ),
         # 필수 값
         (_replace('dataset = "99999998"\n', ""), "빠진 키 dataset"),
         (_replace("active = false\n", ""), "빠진 키 active"),
@@ -181,6 +195,10 @@ def test_valid_registry_parses() -> None:
     ids=[
         "duplicate-kind",
         "duplicate-group",
+        "group-missing-shape",
+        "group-unknown-shape",
+        "group-blank-shape",
+        "duplicate-group-shape",
         "missing-dataset",
         "missing-active",
         "group-missing-name",
@@ -390,6 +408,25 @@ def test_candidate_kinds_are_display_only() -> None:
     ]
 
 
+def test_group_shapes_are_distinct_and_known() -> None:
+    """업종 그룹 모양 (T-111, docs/03 D1.1): 그룹마다 다른 모양, 웹 `GroupMark`가 그리는 이름.
+
+    모양은 화면에서 그룹을 색이 아니라 글자·모양으로 가르는 값이다(docs/40 §13.3).
+    """
+    current = registry()
+    shapes = [group.shape for group in current.groups]
+    assert len(set(shapes)) == len(shapes)
+    assert set(shapes) <= set(GROUP_SHAPES)
+    assert {group.code: group.shape for group in current.groups} == {
+        "food": "circle",
+        "living": "triangle",
+        "health": "square",
+        "culture": "diamond",
+    }
+    # ▼는 폐업 처리 몰린 날 표시라 그룹 모양으로 쓰지 않는다
+    assert "triangle_down" not in GROUP_SHAPES
+
+
 def test_display_group_names_follow_the_user_decision() -> None:
     """업종 그룹 화면 이름 (2026-12-08 사용자 결정). 코드는 원천 분류 그대로."""
     current = registry()
@@ -408,6 +445,15 @@ def test_base_rate_kinds_come_from_the_registry_group() -> None:
     표시 전용·등록표에 없는 종류는 들어가지 않는다."""
     assert base_rate_kinds() == FOOD3_KINDS
     assert base_rate_kinds(parse_registry(VALID)) == ("virtual_food",)
+
+
+def test_base_rate_kinds_out_is_the_registry_food3_members() -> None:
+    """층 응답 `base_rate_kinds`(docs/30, T-111): 기준율 그룹 종류, 등록표 순서, 응답 모양."""
+    kinds = base_rate_kinds_out()
+    assert [kind.code for kind in kinds] == list(FOOD3_KINDS)
+    assert [kind.label for kind in kinds] == ["일반음식점", "휴게음식점", "제과점"]
+    assert {kind.group.name for kind in kinds} == {registry().group("food").name}
+    assert [kind.code for kind in base_rate_kinds_out(parse_registry(VALID))] == ["virtual_food"]
 
 
 def test_count_group_is_the_base_rate_group_or_display_only() -> None:
@@ -448,7 +494,7 @@ def test_record_key_adds_the_jurisdiction_only_when_registered() -> None:
 
 def test_license_kinds_out_uses_registry_values_and_order() -> None:
     parsed = parse_registry(VALID)
-    group = KindGroupOut(code="food", name="가상 예시 묶음")
+    group = KindGroupOut(code="food", name="가상 예시 묶음", shape="circle")
     # 기록 순서·중복과 상관없이 등록표 순서로 한 번씩
     kinds, missing = license_kinds_out(
         ["virtual_shop", "virtual_food", "virtual_shop", "virtual_food"], parsed
@@ -496,7 +542,11 @@ def test_license_kinds_out_defaults_to_repository_registry() -> None:
             "code": "bakery",
             "name": "제과점영업",
             "label": "제과점",
-            "group": {"code": "food", "name": registry().group("food").name},
+            "group": {
+                "code": "food",
+                "name": registry().group("food").name,
+                "shape": registry().group("food").shape,
+            },
         }
     ]
 
@@ -504,14 +554,16 @@ def test_license_kinds_out_defaults_to_repository_registry() -> None:
 def test_license_kind_out_rejects_unknown_fields() -> None:
     """응답 모델은 모르는 필드를 받지 않는다(extra="forbid")."""
     with pytest.raises(ValueError, match="extra"):
-        KindGroupOut.model_validate({"code": "food", "name": "가상", "color": "red"})
+        KindGroupOut.model_validate(
+            {"code": "food", "name": "가상", "shape": "circle", "color": "red"}
+        )
     with pytest.raises(ValueError, match="extra"):
         LicenseKindOut.model_validate(
             {
                 "code": "virtual_food",
                 "name": "가상",
                 "label": "가상",
-                "group": {"code": "food", "name": "가상"},
+                "group": {"code": "food", "name": "가상", "shape": "circle"},
                 "dataset": "99999999",
             }
         )
