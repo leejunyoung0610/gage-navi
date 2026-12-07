@@ -47,7 +47,7 @@
 `{"status": "ok", "db": "ok", "location_snapshot": "2026-11", "approved_rules": 14}`
 
 - 공통 응답(§1)의 예외: 성공 응답을 `data`/`meta`로 감싸지 않는다 (모니터링 도구용). 오류는 §1 형식 그대로 503 `SERVICE_UNAVAILABLE`
-- `location_snapshot`은 정규화까지 통과한(`validated`) 종류별 최신 스냅샷의 `source_updated_max` 중 가장 이른 값의 연-월(Asia/Seoul, `YYYY-MM`). 식품 3종 합산 통계의 기준일과 같은 날짜에서 나온다(T-019). `validated` 스냅샷이 하나도 없으면 `null`
+- `location_snapshot`은 정규화까지 통과한(`validated`) 종류별 최신 스냅샷 중 **기준율 그룹 종류**(식품 3종)의 `source_updated_max` 중 가장 이른 값의 연-월(Asia/Seoul, `YYYY-MM`. 기준율 그룹 종류의 스냅샷이 없으면 모든 종류 — T-140, docs/50 §2). 식품 3종 합산 통계의 기준일과 같은 날짜에서 나온다(T-019). `validated` 스냅샷이 하나도 없으면 `null`
 - `location_snapshot`·`approved_rules`는 값을 알 수 없으면 `null`. 채우는 시점: `location_snapshot`은 T-016(`data_snapshot` 기록), `approved_rules`는 T-055(규칙 버전 배포). 그 전에는 항상 `null`
 
 ### `GET /api/v1/address/search?q={검색어}&page={1}`
@@ -138,7 +138,7 @@
   - (T-133, 2026-12-06 — 건물 단면 docs/40 §13.2) 층 한 줄에 쓰는 값 두 개를 더한다. 둘 다 그 층의 **이력에 보이는 기록 `H`**(층 이력 `history`와 같은 집합 — 숨김·고정 자리 없음 제외)에서 **요청 때 센다**. 테이블은 바꾸지 않는다(docs/04 그대로 — 필지당 `license_record (pnu, floor)` 인덱스 조회 한 번)
   - `open_now_license_types`: 그 층에서 `status = 'open'`인 기록의 업종 코드, 종류마다 한 번, 등록표 순서(등록표에 없는 코드는 그 뒤에 코드 문자열 순). 영업 중 기록이 없으면 `[]`. `open_now_count`와 같은 기록을 본다 — 신고 지연 의심(`stale_suspect`)을 빼지 않는다(docs/10 §7.1). 이름은 `license_kinds`에서 찾는다
   - `last_closed_on`: 그 층에서 `status = 'closed'`이고 폐업일이 있는 기록의 가장 늦은 `closed_on`. 없으면 `null`. 폐업 처리 몰린 날의 폐업도 그대로 센다 — 층 이력 `history`의 `closed_on`과 같은 값이고, 구분은 층 페이지의 배지가 한다(docs/40 §13.2 결정)
-- `meta.data_as_of`: 이력 기준일 = `validated` 스냅샷의 `source_updated_max` 중 가장 이른 날짜(Asia/Seoul) — `jobs.build_history`의 기본 기준일과 같다. 진행 일수 `tenure_days`도 이 날짜로 센다
+- `meta.data_as_of`: 이력 기준일 = 기준율 그룹 종류의 현재(`validated`) 스냅샷의 `source_updated_max` 중 가장 이른 날짜(Asia/Seoul. 그런 스냅샷이 없으면 모든 종류 — T-140) — `jobs.build_history`의 기본 기준일과 같다. 진행 일수 `tenure_days`도 이 날짜로 센다. 표시 전용 종류가 검증 실패로 지난 값에 남은 달에는 그 종류 기록이 이 날짜보다 앞 데이터다(docs/50 §2 — 응답에 종류별 기준일은 없다)
 - `records_without_floor`: 층 정보가 없어 층 이력에 포함되지 않은 기록 수
 - `history_without_floor`: 그 기록들의 목록(T-018에서 결정, 2026-10-13). `opened_on` 오름차순, 항목은 층 이력의 `history`와 같되 `stale_suspect`는 없다(층키가 있어야 판정한다). 숨김 기록(`record_suppression`)과 `no_fixed_place` 기록은 뺀다. 기준율(`base_rate`)·`notices`는 주지 않는다. `len(history_without_floor) = records_without_floor`
   - **응답 크기 제한은 두지 않는다**(T-022에서 결정, 2026-10-14). 층 이력 `history`도 같은 원칙으로 전부 내보낸다. 큰 응답은 압축하고(§1), 화면은 처음 일부만 그리고 나머지는 "전체 보기"로 그린다(데이터는 다 받는다, T-033)
@@ -284,7 +284,7 @@
     - `total` = `license_record` 전체, `without_pnu` = `pnu` 없음, `no_fixed_place` = `no_fixed_place = true`, `without_pnu_and_no_fixed_place` = 둘 다, `suppressed` = `pnu`가 있고 고정 자리가 있지만 `record_suppression`에 있는 기록
     - 항상 `record_count = total − without_pnu − no_fixed_place + without_pnu_and_no_fixed_place − suppressed`(테스트로 검사)
   - 같은 날 로컬 DB에서 잰 차이(2026-12-01): `license_record` 전체 704,116건 = `H` 702,057건 + `pnu` 없음 748건 + 고정 자리 없음 1,354건 − 둘 다 43건. 고정 자리가 없는 기록만 있는 `pnu` 84곳은 `parcel`에 없어 필지 수(157,898)에 들지 않는다(전체 `pnu` 157,982곳)
-  - `data_as_of` = 장소 응답의 `data_as_of`와 같은 값(검증된 최신 스냅샷의 원천 갱신 시점 중 가장 이른 날, 한국 시간)
+  - `data_as_of` = 장소 응답의 `data_as_of`와 같은 값(기준율 그룹 종류의 검증된 최신 스냅샷의 원천 갱신 시점 중 가장 이른 날, 한국 시간 — T-140)
   - `license_kinds` (T-111, 2026-12-08): `H`에 기록이 1건 이상 있는 업종, 등록표 순서, 항목 모양은 장소 응답 `license_kinds`와 같다. 홈 데이터 규모 문구와 방법론 출처·한계 문구의 업종 목록을 등록표 값으로 만든다(docs/40 §13.6 — 범위를 웹에 박지 않는다). 요청 때 센다(`record_count`와 같은 집합) — 등록표 `active`가 아니라 실제로 화면에 보이는 기록의 종류다(`active = false`로 적재를 멈춰도 남은 기록은 보인다). 등록표에 없는 종류(배포 사이)는 넣지 않는다(장소 응답과 같은 규칙)
   - 검증된 스냅샷이 없으면 `null`
 - `Cache-Control: public, max-age=300`. DB 오류는 503 `SERVICE_UNAVAILABLE`

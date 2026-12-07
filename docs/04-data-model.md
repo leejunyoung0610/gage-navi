@@ -47,6 +47,8 @@ CREATE TABLE data_snapshot (
   status            TEXT NOT NULL CHECK (status IN ('loaded','validated','failed','rolled_back'))
 );
 -- status: loaded(적재) → validated(정규화 통과) / failed(검증 실패).
+--   표시 전용 종류(license_kind.base_rate_group NULL)의 스냅샷만 실패하면 그 스냅샷만 failed이고 다른 종류는
+--   validated로 반영된다 — 그 종류의 현재 스냅샷은 지난 validated로 남는다(T-140, docs/50 §2)
 -- rolled_back(T-114): 운영자가 `jobs.rollback_snapshot`으로 되돌린 스냅샷. "현재 스냅샷"(종류별 최신 validated,
 --   `app/core/snapshot.py`)과 정규화 대상(종류별 최신 loaded·validated)에서 빠진다. 원본 행(license_raw)은 남긴다.
 --   같은 파일을 다시 적용하려면 `jobs.ingest_licenses --reapply`(새 스냅샷으로 다시 적재)
