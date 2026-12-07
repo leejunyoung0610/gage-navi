@@ -2,7 +2,7 @@
 
 `python analysis/w1_gap_fill.py --food-dir data/raw/2026-12-03 --kinds-dir data/raw/2026-12-06 --legal-dong 'data/raw/2026-10-12/국토교통부_전국 법정동_20260630.csv' --out reports/w1_gap_fill.md --measured-on 2026-12-07`로 만든 파일이다(`analysis/w1_gap_fill.py`, 저장소 루트 기준 경로). 같은 파일이면 같은 결과가 나온다. 정규화는 `parse_version` 2026.12.2의 `normalize()`다(DB를 쓰지 않는다 — ADR-033 통계 범위 가드). 업소 이름·주소·관리번호는 적지 않는다.
 
-- **정의 커밋**: `T-110: W1 빈 기간 감소 사전 등록(측정 전)` — [PR #80](https://github.com/leejunyoung0610/gage-navi/pull/80). 작성 시각 2026-12-07 20:39:01 +0900, GitHub에 올라간 시각 2026-12-07T11:39:04Z(저장소 활동 기록 `branch_creation`). `main` 해시는 머지 뒤 후속 커밋에서 채운다(rebase 머지로 브랜치 해시가 바뀐다 — ADR-029, AGENTS.md §3)
+- **정의 커밋**: `T-110: W1 빈 기간 감소 사전 등록(측정 전)` — [PR #80](https://github.com/leejunyoung0610/gage-navi/pull/80). 작성 시각 2026-12-07 20:39:01 +0900, GitHub에 올라간 시각 2026-12-07T11:39:04Z(저장소 활동 기록 `branch_creation`). `main` 해시 `1c0f1ef`. 측정 스크립트·정의 해석 `fff097c`, 측정 결과 `4f808aa` — `main`에서도 정의 커밋이 측정 커밋보다 앞선다(2026-12-07 머지 뒤 채움)
 - **측정 스크립트 커밋**(정의 해석 포함, 원천 파일로 돌리기 전): `T-110: W1 측정 스크립트·정의 해석(원천 파일 실행 전)` — 같은 PR. 작성 시각 2026-12-07 20:53:18 +0900, GitHub에 올라간 시각 2026-12-07T11:53:20Z(`push`). 그 뒤 이 스크립트는 리포트 문구(PR 번호·이 줄)만 바꿨다
 - **측정 날짜**: 2026-12-07
 - **기준일 `as_of`**: 2026-12-02
