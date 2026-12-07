@@ -10,10 +10,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.address.search_match import MATCH, NO_RESULT, SEED, Outcome, summarize
+from app.location.kind_out import base_rate_kinds_out
 from app.location.kinds import FOOD3, registry
 from app.location.stats import router as stats_router
 from app.location.stats.card import compute
-from app.location.stats.router import Coverage, RecordBreakdown
+from app.location.stats.router import Coverage, RecordBreakdown, _coverage_kinds
 from app.main import app
 from tests.unit.test_search_match import RECORD
 from tests.unit.test_stats_model import AS_OF, SIGUNGU, synthetic
@@ -97,7 +98,8 @@ def test_base_rate_kinds_name_the_card_license_type_rows(
         data["model_card"]["sensitivity"]["license_type"]
     )
     assert [kind["name"] for kind in kinds] == ["일반음식점", "휴게음식점", "제과점영업"]
-    group = {"code": "food", "name": registry().group("food").name}
+    food = registry().group("food")
+    group = {"code": "food", "name": food.name, "shape": food.shape}
     assert kinds[2] == {"code": "bakery", "name": "제과점영업", "label": "제과점", "group": group}
 
 
@@ -124,9 +126,14 @@ def test_returns_coverage(monkeypatch: pytest.MonkeyPatch) -> None:
         total=16, without_pnu=2, no_fixed_place=2, without_pnu_and_no_fixed_place=1, suppressed=1
     )
     coverage = Coverage(
-        record_count=12, parcel_count=3, data_as_of=date(2026, 10, 7), record_breakdown=breakdown
+        record_count=12,
+        parcel_count=3,
+        data_as_of=date(2026, 10, 7),
+        record_breakdown=breakdown,
+        license_kinds=_coverage_kinds(["bakery"]),
     )
     data = _client(monkeypatch, None, None, coverage).get(URL).json()["data"]
+    food = registry().group("food")
     assert data["coverage"] == {
         "record_count": 12,
         "parcel_count": 3,
@@ -138,4 +145,32 @@ def test_returns_coverage(monkeypatch: pytest.MonkeyPatch) -> None:
             "without_pnu_and_no_fixed_place": 1,
             "suppressed": 1,
         },
+        "license_kinds": [
+            {
+                "code": "bakery",
+                "name": "제과점영업",
+                "label": "제과점",
+                "group": {"code": "food", "name": food.name, "shape": food.shape},
+            }
+        ],
     }
+
+
+def test_coverage_kinds_follow_the_registry_and_drop_unknown_codes(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """`coverage.license_kinds` (docs/30, T-111): DB에서 찾은 종류를 등록표 순서로, 등록표에 없는
+    종류는 이름을 지어내지 않고 뺀다(장소 응답과 같은 규칙). 코드는 가상 예시 하나 + 등록표 값."""
+    codes = registry().active_codes()
+    kinds = _coverage_kinds(["virtual_unregistered", *reversed(codes)])
+    assert [kind.code for kind in kinds] == list(codes)
+    assert "virtual_unregistered" in caplog.text
+    assert _coverage_kinds([]) == []
+
+
+def test_floor_base_rate_kinds_equal_the_model_card_ones() -> None:
+    """층 응답 `base_rate_kinds`(T-111)는 모형 카드 응답 `base_rate_kinds`와 같은 값이다(docs/30).
+
+    하나는 등록표 food3 구성원, 하나는 카드의 종류별 결과 키(사전 등록)에서 만든다.
+    """
+    assert base_rate_kinds_out() == stats_router.base_rate_kinds()

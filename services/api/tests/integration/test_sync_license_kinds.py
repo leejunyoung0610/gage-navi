@@ -28,10 +28,12 @@ WITH_VIRTUAL = """
 [[group]]
 code = "food"
 name = "음식점·제과점"
+shape = "circle"
 
 [[group]]
 code = "virtual"
 name = "가상 예시 묶음"
+shape = "star"
 
 [[kind]]
 code = "general_restaurant"

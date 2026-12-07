@@ -17,7 +17,12 @@ from pydantic import BaseModel
 from app.core.errors import ApiError, ErrorCode, ErrorResponse
 from app.core.ratelimit import limit_lookup
 from app.core.request_id import current_request_id
-from app.location.kind_out import LicenseKindOut, license_kinds_out, registry_ordered
+from app.location.kind_out import (
+    LicenseKindOut,
+    base_rate_kinds_out,
+    license_kinds_out,
+    registry_ordered,
+)
 from app.location.places import build
 from app.location.places.build import FloorScale, HiddenReason, RateRow, Record
 from app.location.places.queries import (
@@ -159,6 +164,10 @@ class FloorData(BaseModel):
     history: list[FloorRecord]
     ho_groups: list[HoGroup]
     license_kinds: list[LicenseKindOut]  # 이 층 이력에 나오는 업종, 등록표 순서 (T-132)
+    # 기준율 카드가 쓰는 기록의 업종(기준율 그룹), 등록표 순서. 이 층 기록과 상관없이 등록표
+    # 값이다 (T-111). 화면이 `history`에 이 종류 기록이 없으면 카드를 숨기고, 카드의 기준 문구를
+    # 만든다(docs/40 §4.4-3)
+    base_rate_kinds: list[LicenseKindOut]
     base_rate: BaseRate | None  # 기준율 모형 카드가 아직 없으면 null
     notices: list[str]
     data_as_of: date
@@ -396,6 +405,7 @@ async def get_floor(pnu: str, floor: str, response: Response) -> FloorResponse:
             history=[_floor_record(r, as_of) for r in history],
             ho_groups=[HoGroup(ho=ho, record_ids=ids) for ho, ids in build.ho_groups(history)],
             license_kinds=_kinds(r.license_type for r in history),
+            base_rate_kinds=base_rate_kinds_out(),
             base_rate=base_rate,
             notices=build.notices(summary.has_concurrent, history, pre_2005_floorless),
             data_as_of=as_of,

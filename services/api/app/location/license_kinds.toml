@@ -31,9 +31,12 @@
 
 # 업종 그룹 — 화면에서 업종을 묶어 보여 줄 단위(docs/40 §13.3). T-132부터 응답 `license_kinds`의 group에
 # 싣는다. "음식점·제과점"은 2026-12-06 사용자 결정
+# shape: 화면이 그룹 이름 앞에 그리는 모양(T-111 — 색만으로 가르지 않는다). `kinds.GROUP_SHAPES` 중 하나이고
+# 그룹마다 달라야 한다(읽기에서 검사). 그룹을 더하면 남은 모양을 고른다(docs/03 D1.1)
 [[group]]
 code = "food"
 name = "음식점·제과점"
+shape = "circle"
 
 [[kind]]
 code = "general_restaurant"
@@ -75,14 +78,17 @@ active = true
 [[group]]
 code = "living"
 name = "미용·이용"  # 2026-12-08 사용자 결정 (미용업·이용업)
+shape = "triangle"
 
 [[group]]
 code = "health"
 name = "건강"  # TODO(🧑): 화면 그룹 이름 — 약국·안경업을 적재할 때 정한다
+shape = "square"  # 적재하지 않는 그룹. 건물 단면의 영업 중 표시(■)와 겹쳐 지금 보이는 그룹에는 쓰지 않았다
 
 [[group]]
 code = "culture"
 name = "노래방·PC방"  # 2026-12-08 사용자 결정 (노래연습장업·PC방)
+shape = "diamond"
 
 [[kind]]
 code = "beauty"

@@ -264,7 +264,11 @@ def test_place_lists_floors_and_floorless_history(api: TestClient) -> None:
             "code": "general_restaurant",
             "name": "일반음식점",
             "label": "일반음식점",
-            "group": {"code": "food", "name": registry().group("food").name},
+            "group": {
+                "code": "food",
+                "name": registry().group("food").name,
+                "shape": registry().group("food").shape,
+            },
         }
     ]
 
@@ -593,6 +597,9 @@ def test_stats_coverage_counts_visible_records(
     # 시드 17건 + 98·99 = 19건 − 필지 없음(98, 99) − 고정된 자리 없음(15, 54, 98)
     # + 둘 다(98) − 숨김(14, 53) = 13건, 필지 2곳 (docs/30 `record_breakdown`)
     breakdown = coverage.pop("record_breakdown")
+    # 업종 목록은 같은 `H`에 기록이 있는 종류, 등록표 순서 (docs/30 `coverage.license_kinds`, T-111)
+    kinds = coverage.pop("license_kinds")
+    assert [kind["code"] for kind in kinds] == ["general_restaurant"]
     assert coverage == {"record_count": 13, "parcel_count": 2, "data_as_of": AS_OF}
     assert breakdown == {
         "total": 19,
@@ -615,6 +622,7 @@ def test_stats_coverage_counts_visible_records(
     coverage = api.get("/api/v1/stats/model-card").json()["data"]["coverage"]
     # 숨김으로 기록이 하나도 남지 않은 필지는 빠진다
     assert coverage.pop("record_breakdown")["suppressed"] == 3
+    assert [kind["code"] for kind in coverage.pop("license_kinds")] == ["general_restaurant"]
     assert coverage == {"record_count": 12, "parcel_count": 1, "data_as_of": AS_OF}
 
 

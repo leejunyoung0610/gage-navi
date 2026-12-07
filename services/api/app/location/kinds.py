@@ -13,7 +13,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, get_args
 
 from app.location.source_columns import (
     FIXED_NAME_COLUMNS,
@@ -37,7 +37,12 @@ assert DISPLAY_ONLY not in REGISTERED_BASE_RATE_GROUPS
 _CODE = re.compile(r"[a-z][a-z0-9_]*")  # fullmatch로 쓴다 (`$`는 끝 줄바꿈을 받는다)
 _DATASET = re.compile(r"[0-9]+")
 _TOP_KEYS = frozenset({"group", "kind"})
-_GROUP_KEYS = frozenset({"code", "name"})
+_GROUP_KEYS = frozenset({"code", "name", "shape"})
+# 업종 그룹의 화면 모양 (docs/40 §13.3, docs/03 D1.1 — T-111). 화면이 그룹 이름 앞에 그린다(색만으로
+# 가르지 않는다). 웹 `GroupMark`가 같은 이름의 그림을 갖는다 — 모양을 더하면 둘 다 고친다.
+# ▼는 폐업 처리 몰린 날 표시라 넣지 않는다
+GroupShape = Literal["circle", "triangle", "square", "diamond", "star"]
+GROUP_SHAPES: tuple[GroupShape, ...] = get_args(GroupShape)
 _KIND_REQUIRED = frozenset({"code", "name", "dataset", "group", "active"})
 _KIND_OPTIONAL = frozenset(
     {
@@ -63,6 +68,7 @@ class RegistryError(ValueError):
 class KindGroup:
     code: str
     name: str
+    shape: GroupShape  # 화면 모양 (그룹마다 다르다 — T-111)
 
 
 @dataclass(frozen=True)
@@ -190,7 +196,11 @@ def _parse_group(entry: object, index: int) -> KindGroup:
     code = _require_str(entry["code"], f"{where}.code")
     if not _CODE.fullmatch(code):
         raise RegistryError(f"{where}.code: 영문 소문자·숫자·밑줄만 써요 ({code})")
-    return KindGroup(code=code, name=_require_str(entry["name"], f"{where}.name"))
+    shape = _require_str(entry["shape"], f"{where}.shape")
+    if shape not in GROUP_SHAPES:
+        raise RegistryError(f"{where}.shape: {', '.join(GROUP_SHAPES)} 중 하나여야 해요 ({shape})")
+    name = _require_str(entry["name"], f"{where}.name")
+    return KindGroup(code=code, name=name, shape=shape)
 
 
 def _parse_kind(entry: object, index: int, groups: frozenset[str]) -> LicenseKind:
@@ -367,6 +377,7 @@ def parse_registry(text: str) -> Registry:
 
     groups = tuple(_parse_group(entry, index) for index, entry in enumerate(raw_groups))
     _unique((group.code for group in groups), "그룹")
+    _unique((group.shape for group in groups), "그룹 모양")
     group_codes = frozenset(group.code for group in groups)
     kinds = tuple(_parse_kind(entry, index, group_codes) for index, entry in enumerate(raw_kinds))
     _unique((kind.code for kind in kinds), "종류")
