@@ -132,6 +132,7 @@ mgmt_no_with_jurisdiction = true  # 관리번호 겹침 12,526행 (docs/03 D1.1)
 [[kind]]
 code = "pc_room"
 name = "인터넷컴퓨터게임시설제공업"
+label = "PC방"  # 화면 이름 (2026-12-08 사용자 결정). 근거·방법론은 원천 이름(name)
 dataset = "15045073"
 group = "culture"
 active = true
