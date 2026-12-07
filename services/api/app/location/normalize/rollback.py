@@ -4,7 +4,11 @@
    그 종류에 앞선 `validated` 스냅샷이 없으면 멈춘다(되돌아갈 곳이 없다)
 2. 정규화를 다시 돌린다(`run_normalize`) — 앞 스냅샷이 다시 "최신"이 되고, 두 스냅샷에
    모두 있는 기록은 `(license_type, mgmt_no)` upsert로 앞 값으로 돌아간다. `id`가 그대로라
-   숨김·정정 요청이 유지된다. 정규화가 반영되지 않으면(검증 실패) 1의 표시를 되돌리고 멈춘다
+   숨김·정정 요청이 유지된다. 정규화가 반영되지 않으면(검증 실패) 1의 표시를 되돌리고 멈춘다.
+   이 정규화는 T-140 전과 같이 모두 반영하거나 하나도 반영하지 않는다
+   (`hold_back_display_only=False`) — 표시 전용 종류의 실패를 따로 두면 되돌리기가 고르지 않은
+   종류의 스냅샷을 `failed`로 만들고 그 종류를 더 앞 스냅샷으로 돌린다. 섞임 검사도 표시 전용
+   예외 없이 해서, 새로 적재만 된 표시 전용 스냅샷이 되돌리기에 딸려 반영되지 않는다
 3. 되돌린 스냅샷에만 있던 기록(`last_snapshot_id`가 되돌린 스냅샷으로 남은 것)을 지운다.
    정정 요청이나 숨김이 가리키는 기록은 남기고 건수를 돌려준다
 
@@ -95,7 +99,7 @@ async def rollback_snapshots(
         note = json.dumps({"reason": reason}, ensure_ascii=False)
         await conn.execute(text(_MARK), {"status": ROLLED_BACK, "note": note, "ids": ids})
 
-    normalize = await run_normalize(engine)
+    normalize = await run_normalize(engine, hold_back_display_only=False)
     if not normalize.applied:
         # 앞 스냅샷으로 다시 정규화하지 못했다 — 표시를 되돌리고 멈춘다(기록은 바뀌지 않았다)
         async with engine.begin() as conn:

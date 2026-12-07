@@ -2,8 +2,12 @@
 
 - **현재 스냅샷** = 종류별로 `status = 'validated'`인 것 중 id가 가장 큰 것. 되돌린 스냅샷
   (`rolled_back`, `jobs.rollback_snapshot`)과 검증 실패(`failed`)·적재만 된 것(`loaded`)은 빠진다
-- **기준일** = 현재 스냅샷들의 `source_updated_max` 중 가장 이른 값의 서울 날짜
-  (docs/10 §7.1, docs/30 §2)
+- **기준일** = **기준율 그룹 종류**(DB 등록표 사본 `license_kind.base_rate_group`이 있는 종류)의
+  현재 스냅샷들의 `source_updated_max` 중 가장 이른 값의 서울 날짜. 그런 현재 스냅샷이 하나도 없으면
+  (표시 전용 종류만 있는 DB) 모든 종류의 현재 스냅샷으로 정한다 (docs/10 §7.0·§7.1, docs/30 §2).
+  표시 전용 종류의 현재 스냅샷이 앞 달이어도(검증 실패로 지난 값을 둔 달, `--unchanged`) 기준일과
+  카드 달이 당겨지지 않는다 — 기준일은 통계의 기본 기준일이고 통계는 기준율 그룹 기록만 쓴다
+  (T-140, 2026-12-08 구현 중 정함 — 사용자 확인 필요. T-111의 "모든 종류"를 바꿨다)
 - **현재 모형 카드** = W0이 아닌 카드 중 `snapshot_label`이 현재 기준일의 달(`YYYY-MM`) **이하**인
   것 중 가장 늦은 달(같으면 id가 큰 것). 카드 저장은 (snapshot_label, method_version) upsert라
   id로 고르면 되돌린 뒤 다시 계산한 앞 달 카드보다 되돌린 달 카드가 골라진다.
@@ -29,12 +33,23 @@ FROM data_snapshot WHERE status = 'validated'
 ORDER BY license_type, id DESC
 """
 
-AS_OF_SQL = f"SELECT min(source_updated_max) FROM ({CURRENT_SNAPSHOTS_SQL}) current_snapshot"
+# 기준일을 정하는 현재 스냅샷: 기준율 그룹 종류의 것. 없으면 모든 종류 (위 docstring).
+# 종류 코드를 적지 않고 DB 등록표 사본(`license_kind`, `jobs.sync_license_kinds`)의 값으로 가른다
+_AS_OF_EXPR = """
+CASE WHEN bool_or(kind.base_rate_group IS NOT NULL)
+  THEN min(current_snapshot.source_updated_max) FILTER (WHERE kind.base_rate_group IS NOT NULL)
+  ELSE min(current_snapshot.source_updated_max) END
+"""
+_AS_OF_FROM = f"""
+FROM ({CURRENT_SNAPSHOTS_SQL}) current_snapshot
+LEFT JOIN license_kind kind ON kind.code = current_snapshot.license_type
+"""
+
+AS_OF_SQL = f"SELECT {_AS_OF_EXPR} {_AS_OF_FROM}"
 
 # 현재 기준일의 달 (`YYYY-MM`, 서울 날짜). 현재 스냅샷이 없으면 NULL → 카드도 없다
 _CURRENT_LABEL_SQL = (
-    "SELECT to_char(min(source_updated_max) AT TIME ZONE 'Asia/Seoul', 'YYYY-MM') "
-    f"FROM ({CURRENT_SNAPSHOTS_SQL}) current_snapshot"
+    f"SELECT to_char(({_AS_OF_EXPR}) AT TIME ZONE 'Asia/Seoul', 'YYYY-MM') {_AS_OF_FROM}"
 )
 
 

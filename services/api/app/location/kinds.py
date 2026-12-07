@@ -168,6 +168,15 @@ class Registry:
         """종류 코드 → 셈 묶음 (`count_group`)."""
         return {code: self.count_group(code) for code in codes}
 
+    def display_only(self, codes: Iterable[str]) -> frozenset[str]:
+        """`codes` 중 표시 전용 종류 — 셈 묶음이 `DISPLAY_ONLY`인 종류(기준율 그룹이 없거나 등록표에
+        없는 종류, `count_group`과 같은 규칙).
+
+        월 갱신 정규화에서 이 종류의 새 스냅샷은 검증에 실패해도 그 종류만 지난 반영 값으로 두고,
+        이 종류만 새로 적재했으면 섞임 검사가 멈추지 않는다(docs/50 §2, T-140).
+        """
+        return frozenset(code for code in codes if self.count_group(code) == DISPLAY_ONLY)
+
     def no_fixed_place(self) -> dict[str, frozenset[str]]:
         """종류 코드 → 고정된 자리가 없는 업태 (docs/10 §1.1)."""
         return {kind.code: kind.no_fixed_place_categories for kind in self.kinds}
