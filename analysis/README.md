@@ -8,6 +8,8 @@
 
 짧은 기록 민감도 분석(T-126, 2026-12-02) — **사후 민감도 분석, 공식 수치 아님**(30일 기준은 T-109 결과를 본 뒤 골랐다): `short_records.py` → `short_records.out.txt`, 보고서 `reports/short_records.md`. 개업 후 30·90·180일 안에 폐업한 기록의 수·비율·몰린 정도와, 그 폐업을 과거 폐업 횟수에서 빼거나(S1) 코호트에서도 뺀(S2) 기준율을 집계만 낸다(상호·주소 없음). 짧은 기록을 비우면 S1·S2가 `reports/base_rates.md`와 같은지 스스로 검사한다. 실행(저장소 루트에서): `cd services/api && PYTHONPATH=. uv run --env-file ../../.env python ../../analysis/short_records.py > ../../analysis/short_records.out.txt`
 
+W1 빈 기간 감소(T-110, 2026-12-07) — **사전 등록 측정**(docs/50 §7 "W1 사전 등록"): `w1_gap_fill.py` → `reports/w1_gap_fill.md`. 식품 3종 층 연대기에 후보 6종 막대를 더했을 때 빈 기간(화면 `chronicle.ts`와 같은 31일 이상 미덮임 구간)이 줄어드는 비율을 층키마다 재고 중앙값으로 판정한다. DB가 아니라 원천 파일을 `normalize()`로 읽는다(ADR-033 통계 범위 가드). 정의 해석은 원천 파일로 돌리기 전에 docstring에 적어 커밋했다. 빈 기간 쓸기·창은 `services/api/tests/unit/test_w1_gap_fill.py`가 원천 파일 없이 검사한다. 실행 명령은 스크립트 docstring
+
 ## 1. 데이터
 
 - 행정안전부 식품_일반음식점 (서울특별시 파일), 2026-10-08 다운로드

@@ -102,6 +102,10 @@ ACTION_FAIL = (
 DEFINITION_COMMIT = "T-110: W1 빈 기간 감소 사전 등록(측정 전)"
 DEFINITION_AUTHORED = "2026-12-07 20:39:01 +0900"
 DEFINITION_PUSHED = "2026-12-07T11:39:04Z"  # GitHub 저장소 활동 기록(branch_creation)
+# 이 스크립트(정의 해석 포함)를 원천 파일로 돌리기 전에 올린 커밋
+SCRIPT_COMMIT = "T-110: W1 측정 스크립트·정의 해석(원천 파일 실행 전)"
+SCRIPT_AUTHORED = "2026-12-07 20:53:18 +0900"
+SCRIPT_PUSHED = "2026-12-07T11:53:20Z"  # GitHub 저장소 활동 기록(push)
 # PR을 연 뒤 채운다 (AGENTS.md §3 — 머지 전 브랜치 해시는 인용하지 않는다)
 DEFINITION_PR: int | None = None
 
@@ -565,6 +569,9 @@ def render(
         f"작성 시각 {DEFINITION_AUTHORED}, GitHub에 올라간 시각 {DEFINITION_PUSHED}"
         "(저장소 활동 기록 `branch_creation`). `main` 해시는 머지 뒤 후속 커밋에서 채운다"
         "(rebase 머지로 브랜치 해시가 바뀐다 — ADR-029, AGENTS.md §3)",
+        f"- **측정 스크립트 커밋**(정의 해석 포함, 원천 파일로 돌리기 전): `{SCRIPT_COMMIT}` — "
+        f"같은 PR. 작성 시각 {SCRIPT_AUTHORED}, GitHub에 올라간 시각 {SCRIPT_PUSHED}(`push`). "
+        "그 뒤 이 스크립트는 리포트 문구(PR 번호·이 줄)만 바꿨다",
         f"- **측정 날짜**: {measured_on.isoformat()}",
         f"- **기준일 `as_of`**: {result.as_of.isoformat()}",
         "",
