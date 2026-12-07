@@ -6,7 +6,12 @@ from decimal import Decimal
 import pandas as pd
 import pytest
 
-from app.location.normalize.stale import detect_stale, normalize_name, same_business
+from app.location.normalize.stale import (
+    detect_stale,
+    detect_stale_in_groups,
+    normalize_name,
+    same_business,
+)
 
 
 def record(
@@ -202,3 +207,20 @@ def test_no_records() -> None:
     )
     result = detect_stale(empty)
     assert result.flags.empty and result.candidates == 0
+
+
+def test_pairs_are_seen_only_inside_a_count_group() -> None:
+    """셈 묶음(docs/10 §6, T-111): 식품 기록 A 뒤에 같은 호로 표시 전용 종류 B가 신고해도 A는
+    표시하지 않는다 — 식품 표시는 식품 기록끼리만 본다(통계 민감도 입력). 묶음 안에서는 지금처럼."""
+    rows = [
+        record(1, "가상분식", "2010-01-01", ho=("101",), pnu="P1"),  # 식품
+        record(2, "가상미용실", "2015-01-01", ho=("101",), pnu="P1"),  # 표시 전용
+        record(3, "가상네일", "2016-01-01", ho=("101",), pnu="P1", status="closed"),  # 표시 전용
+    ]
+    groups = pd.Series(["food3", "display_only", "display_only"])
+    result = detect_stale_in_groups(pd.DataFrame(rows), groups)
+    marked = {int(row["id"]) for row in result.flags.to_dict("records") if row["same_ho"]}
+    assert marked == {2}
+    assert result.candidates == 2  # 영업 중인 1·2번
+    # 묶음을 나누지 않으면 1번도 표시된다 (T-111 전 정의로 섞어 셀 때)
+    assert set(detect_stale(pd.DataFrame(rows)).flags["id"]) == {1, 2}

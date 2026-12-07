@@ -398,3 +398,45 @@ def test_optional_columns_may_be_missing() -> None:
     with_empty = normalize(frame_with(rows), INDEX)
     pd.testing.assert_frame_equal(plain.records, with_empty.records)
     assert plain.stats == with_empty.stats
+
+
+def test_surge_days_are_counted_per_count_group() -> None:
+    """셈 묶음(docs/10 §5, T-111): 같은 관할·같은 날이라도 묶음마다 따로 센다. 표시 전용 종류
+    (`pc_room` — 등록표에서 기준율 그룹이 없다)의 폐업은 식품 3종의 c·m에 들지 않는다. DV9는
+    그 종류의 셈 묶음 값이다."""
+    mapo = {"개방자치단체코드": "3130000", "지번주소": "서울특별시 마포구 서교동 2-2 1층"}
+    rows = []
+    for day in range(1, 5):  # 식품 평소: 하루 2건
+        for _ in range(2):
+            rows.append(row(len(rows) + 1, 영업상태명="폐업", 폐업일자=f"2020-03-0{day}", **mapo))
+    for _ in range(30):  # 그날 식품 30건 → 식품 급증일
+        rows.append(row(len(rows) + 1, 영업상태명="폐업", 폐업일자="2020-03-09", **mapo))
+    # 같은 날 PC방 5건 (평소 하루 1건이 4일) — 표시 전용 묶음에서는 급증일이 아니다
+    for day in [*(f"2020-02-0{d}" for d in range(1, 5)), *(["2020-03-09"] * 5)]:
+        rows.append(
+            row(len(rows) + 1, 영업상태명="폐업", 폐업일자=day, **mapo) | {LICENSE_TYPE: "pc_room"}
+        )
+    result = normalize(frame(rows), INDEX)
+    assert sorted(result.surge_by_group) == ["display_only", "food3"]
+    food = result.surge_by_group["food3"].to_dict("records")
+    assert [(d["closed_on"], d["closure_count"], d["median"]) for d in food] == [
+        (date(2020, 3, 9), 30, 2.0)
+    ]
+    assert result.surge_by_group["display_only"].empty
+    pc_room = result.records[result.records[LICENSE_TYPE] == "pc_room"]
+    assert not pc_room["bulk_closure"].any()
+    # 스냅샷마다의 DV9: 그 종류의 셈 묶음
+    assert (
+        result.surge_count("general_restaurant").cells,
+        result.surge_count("pc_room").cells,
+    ) == (
+        1,
+        0,
+    )
+    # 내부 키: PC방은 등록표 `mgmt_no_with_jurisdiction` → `{관할}-{관리번호}`
+    assert pc_room["mgmt_no"].str.startswith("3130000-3040000-101-2020-").all()
+    # 셈 묶음을 하나로 주면(T-131 때의 정의) 식품 30 + PC방 5 = 35건이 하나의 급증일이다
+    together = normalize(
+        frame(rows), INDEX, count_groups={"general_restaurant": "all", "pc_room": "all"}
+    )
+    assert [d["closure_count"] for d in together.surge_days.to_dict("records")] == [35]

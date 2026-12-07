@@ -25,6 +25,7 @@ const record = (overrides: Partial<TimelineRecord> = {}): TimelineRecord => ({
   opened_on: "2011-03-02",
   closed_on: "2013-08-30",
   status: "closed",
+  status_label: null,
   tenure_days: 912,
   ho_list: [],
   bulk_closure: false,

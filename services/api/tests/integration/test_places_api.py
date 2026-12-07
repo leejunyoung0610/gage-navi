@@ -248,6 +248,7 @@ def test_place_lists_floors_and_floorless_history(api: TestClient) -> None:
         "opened_on": "1998-05-11",
         "closed_on": "2003-02-28",
         "status": "closed",
+        "status_label": None,  # T-111: `other`(등록취소·전출)에만 값이 있다
         "tenure_days": 1754,
         "ho_list": [],
         "bulk_closure": True,

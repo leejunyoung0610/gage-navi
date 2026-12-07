@@ -74,6 +74,7 @@ def test_upgrade_downgrade_upgrade_roundtrip(
         ("closure_surge_day", "closure_count"),
         ("closure_surge_day", "median_daily"),
         ("closure_surge_day", "parse_version"),
+        ("closure_surge_day", "count_group"),  # 0013_surge_count_group (T-111)
     }
 
     command.downgrade(config, "0002_rules")

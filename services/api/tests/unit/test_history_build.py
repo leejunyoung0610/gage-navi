@@ -375,3 +375,42 @@ def test_jibun_label() -> None:
         jibun_label("1121510700100470000", "서울특별시 광진구 화양동")
         == "서울특별시 광진구 화양동 47"
     )
+
+
+# ---- 표시와 통계의 범위 (docs/10 §7.0, T-111) ----------------------------------------------
+
+
+def test_display_kinds_show_in_summary_but_not_in_statistics() -> None:
+    """표시 전용 종류(가상 예시 `virtual_shop`)는 층 요약의 표시 값에 들고, 과거 폐업 횟수·층
+    규모에는 들지 않는다. 식품 기록의 `record_prior`·`max_concurrent`는 그 기록이 없을 때와 같다."""
+    food = [record(1, "2006-01-01", "2010-06-30"), record(2, "2011-01-01")]
+    shops = [
+        record(101, "2005-01-01", "2010-12-31"),  # 2번 개업 전 폐업 — 세면 과거 폐업 +1
+        record(102, "2009-01-01"),  # 2번과 함께 영업 중 — 세면 동시 영업 2곳
+    ]
+    rows = [{**row, "license_type": "general_restaurant"} for row in food] + [
+        {**row, "license_type": "virtual_shop"} for row in shops
+    ]
+    kinds = ("general_restaurant",)
+
+    priors = build_record_prior(frame(rows), AS_OF, kinds)
+    alone = build_record_prior(frame(rows[:2]), AS_OF)
+    assert priors.to_dict("records") == alone.to_dict("records")
+    assert set(priors["record_id"]) == {1, 2}
+
+    summary = build_floor_summary(frame(rows), AS_OF, kinds).iloc[0]
+    assert (summary["record_count"], summary["open_now_count"]) == (4, 2)
+    assert bool(summary["has_concurrent"]) is True  # 표시: 미용실과 식당이 함께 영업했다
+    assert int(summary["max_concurrent"]) == 1  # 통계: 식품 기록끼리는 겹치지 않았다
+    # 기준율 그룹을 주지 않으면(T-111 전과 같다) 입력 전체를 센다 — 2009~2010년 1·101·102번
+    assert int(build_floor_summary(frame(rows), AS_OF).iloc[0]["max_concurrent"]) == 3
+
+
+def test_floor_with_only_display_kinds_is_single_scale() -> None:
+    rows = [
+        {**record(1, "2009-01-01"), "license_type": "virtual_shop"},
+        {**record(2, "2009-06-01"), "license_type": "virtual_shop"},
+    ]
+    summary = build_floor_summary(frame(rows), AS_OF, ("general_restaurant",)).iloc[0]
+    assert (int(summary["record_count"]), int(summary["max_concurrent"])) == (2, 1)
+    assert build_record_prior(frame(rows), AS_OF, ("general_restaurant",)).empty

@@ -217,7 +217,8 @@ def test_normalize_writes_records_surge_days_and_validation(clean_db: str, tmp_p
 
     surge = fetch_all(clean_db, "SELECT * FROM closure_surge_day")
     assert [tuple(r) for r in surge] == [
-        ("3130000", surge[0].closed_on, "마포구", 30, surge[0].median_daily, PARSE_VERSION)
+        # 마지막 열: 셈 묶음 (0013_surge_count_group, T-111 — 식품 3종)
+        ("3130000", surge[0].closed_on, "마포구", 30, surge[0].median_daily, PARSE_VERSION, "food3")
     ]
     assert (str(surge[0].closed_on), str(surge[0].median_daily)) == ("2020-03-09", "2.0")
 

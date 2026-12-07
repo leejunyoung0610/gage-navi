@@ -160,24 +160,78 @@ def test_kind_missing_from_db_registry_is_rejected_with_a_hint(
     assert fetch_all(migrated_db_url, "SELECT count(*) AS n FROM data_snapshot")[0].n == before
 
 
-def test_kind_outside_base_rate_group_is_rejected_before_writing(
+def test_kind_outside_base_rate_group_is_loaded_for_display(
     migrated_db_url: str, tmp_path: Path
 ) -> None:
-    """기준율 그룹 밖 종류는 T-111 전까지 적재 입구에서 막는다 (T-130 가드, ADR-033).
+    """기준율 그룹이 없는 종류도 적재한다 — 표시 전용 (ADR-033 개정, T-111).
 
-    등록표는 가상 예시: 식품 3종 + 기준율 그룹이 없는 종류 `virtual_kind`.
+    T-130 가드는 이 종류를 입구에서 막았다. 등록표는 가상 예시: 식품 3종 + 기준율 그룹이 없는
+    종류 `virtual_kind`(데이터셋 번호 가상 예시).
     """
     kinds = parse_registry(
         REGISTRY_PATH.read_text("utf-8")
         + '\n[[kind]]\ncode = "virtual_kind"\nname = "가상 예시 종류"\ndataset = "99999999"\n'
         'group = "food"\nactive = true\n'
     )
-    before = fetch_all(migrated_db_url, "SELECT count(*) AS n FROM data_snapshot")[0].n
-    with pytest.raises(LicenseFileError, match=r"virtual_kind.*T-111"):
+    execute(
+        migrated_db_url,
+        "INSERT INTO license_kind (code, name, group_code, active) "
+        "VALUES ('virtual_kind', '가상 예시 종류', 'food', true) ON CONFLICT (code) DO NOTHING",
+    )
+    result = asyncio.run(
+        _ingest_with(migrated_db_url, "virtual_kind", write_csv(tmp_path / "g.csv"), kinds)
+    )
+    assert (result.skipped, result.row_count) == (False, len(ROWS))
+    raw = fetch_all(
+        migrated_db_url,
+        f"SELECT license_type, mgmt_no FROM license_raw WHERE snapshot_id = {result.snapshot_id} "
+        "ORDER BY mgmt_no",
+    )
+    assert [tuple(row) for row in raw] == [("virtual_kind", row[1]) for row in ROWS]
+
+
+def test_kind_with_jurisdiction_key_loads_repeated_management_numbers(
+    migrated_db_url: str, tmp_path: Path
+) -> None:
+    """관리번호가 관할마다 따로 매겨진 종류(등록표 `mgmt_no_with_jurisdiction`)는 내부 키
+    `{개방자치단체코드}-{관리번호}`로 적재한다 — 같은 관리번호가 두 관할에 있어도 된다(T-111).
+
+    등록표는 가상 예시: 식품 3종 + `virtual_keyed`. 행은 가상 예시.
+    """
+    kinds = parse_registry(
+        REGISTRY_PATH.read_text("utf-8")
+        + '\n[[kind]]\ncode = "virtual_keyed"\nname = "가상 예시 종류"\ndataset = "99999998"\n'
+        'group = "food"\nactive = true\nmgmt_no_with_jurisdiction = true\n'
+    )
+    execute(
+        migrated_db_url,
+        "INSERT INTO license_kind (code, name, group_code, active) "
+        "VALUES ('virtual_keyed', '가상 예시 종류', 'food', true) ON CONFLICT (code) DO NOTHING",
+    )
+    rows = [list(ROWS[0]), list(ROWS[0])]
+    rows[1][0] = "3010000"  # 같은 관리번호, 다른 관할
+    rows[0][1] = rows[1][1] = "CDFF0001"
+    result = asyncio.run(
+        _ingest_with(migrated_db_url, "virtual_keyed", write_csv(tmp_path / "k.csv", rows), kinds)
+    )
+    raw = fetch_all(
+        migrated_db_url,
+        "SELECT mgmt_no, payload->>'관리번호' FROM license_raw "
+        f"WHERE snapshot_id = {result.snapshot_id} ORDER BY mgmt_no",
+    )
+    # 원문 관리번호는 payload에 그대로 남는다
+    assert [tuple(row) for row in raw] == [
+        ("3010000-CDFF0001", "CDFF0001"),
+        ("3040000-CDFF0001", "CDFF0001"),
+    ]
+    # 같은 관할에 같은 관리번호가 두 번이면 내부 키도 겹쳐 멈춘다
+    rows[1][0] = "3040000"
+    with pytest.raises(LicenseFileError, match="3040000-CDFF0001"):
         asyncio.run(
-            _ingest_with(migrated_db_url, "virtual_kind", write_csv(tmp_path / "g.csv"), kinds)
+            _ingest_with(
+                migrated_db_url, "virtual_keyed", write_csv(tmp_path / "d.csv", rows), kinds
+            )
         )
-    assert fetch_all(migrated_db_url, "SELECT count(*) AS n FROM data_snapshot")[0].n == before
 
 
 async def _ingest_with(url: str, license_type: str, path: Path, kinds: Registry) -> IngestResult:

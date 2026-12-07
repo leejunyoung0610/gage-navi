@@ -3,8 +3,7 @@
 `tests/unit/data/license_files/`는 공공데이터포털 서울 파일(2026-12-06 내려받음)에서
 `jobs.sample_license_fixtures`로 고른 **실제 행**이다(전화번호만 지움, 고른 이유는 `manifest.json`).
 기대값은 원천 행의 값을 사람이 읽고 적었다(주석에 원문). 식품 3종 행과 `가상`이 붙은 값은
-가상 예시다. 새 종류는 T-111 전까지 DB에 적재하지 않으므로(ADR-033 통계 범위 가드) 파일 읽기와
-순수 함수로 시험한다.
+가상 예시다. 파일 읽기와 순수 함수로 시험한다(DB 적재·표시는 통합 시험 — T-111).
 """
 
 import csv
@@ -63,8 +62,10 @@ def normalized(code: str) -> Normalized:
 
 
 def record(result: Normalized, mgmt_no: str, jurisdiction: str | None = None) -> dict[str, Any]:
+    """원문 관리번호로 기록을 찾는다. 내부 키가 `{관할}-{관리번호}`인 종류(T-111)도 찾는다."""
     records = result.records
-    matched = records[records["mgmt_no"] == mgmt_no]
+    keyed = records["jurisdiction_code"].astype(str) + "-" + mgmt_no
+    matched = records[(records["mgmt_no"] == mgmt_no) | (records["mgmt_no"] == keyed)]
     if jurisdiction is not None:
         matched = matched[matched["jurisdiction_code"] == jurisdiction]
     assert len(matched) == 1, mgmt_no
@@ -224,10 +225,16 @@ def test_optician_transfer_and_duplicate_management_number() -> None:
         None,
         Decimal("61.14"),
     )
-    # 관리번호가 관할(중구·중랑구) 두 곳에 같은 값 — 파일 안에서 고유하지 않다(DV2)
-    assert record(result, "PHMB220183010033082200001", "3010000")["status"] == "open"
-    assert record(result, "PHMB220183010033082200001", "3060000")["status"] == "other"
-    assert result.stats["optician"].duplicate_mgmt_no == 1
+    # 관리번호가 관할(중구·중랑구) 두 곳에 같은 값 — 파일 안에서 고유하지 않다. 내부 키에 관할
+    # 코드를 붙여(등록표 `mgmt_no_with_jurisdiction`, T-111) DV2 겹침이 없다
+    junggu = record(result, "PHMB220183010033082200001", "3010000")
+    jungnang = record(result, "PHMB220183010033082200001", "3060000")
+    assert (junggu["status"], jungnang["status"]) == ("open", "other")
+    assert (junggu["mgmt_no"], jungnang["mgmt_no"]) == (
+        "3010000-PHMB220183010033082200001",
+        "3060000-PHMB220183010033082200001",
+    )
+    assert result.stats["optician"].duplicate_mgmt_no == 0
     # 지번 "서울특별시 종로구 종로1가 교보생명빌딩 10층" — 번지가 없어 정규식 불일치,
     # 꼬리를 못 얻어 층도 없음
     assert record(result, "PHMB220013000034082200001")["floor"] is None
@@ -249,13 +256,15 @@ def test_karaoke_cancelled_end_dates() -> None:
 def test_pc_room_management_number_is_unique_only_with_jurisdiction() -> None:
     """노래연습장업·PC방의 관리번호는 관할마다 따로 매겨져 파일 안에서 겹친다.
 
-    (개방자치단체코드, 관리번호)로는 겹치지 않는다. T-111 전에 키를 정한다.
+    (개방자치단체코드, 관리번호)로는 겹치지 않는다 — 내부 키 `{관할}-{관리번호}`(2026-12-06
+    사용자 결정, T-111 구현). DV2 겹침이 없다.
     """
     result = normalized("pc_room")
     jongno = record(result, "CDFF2241022008000059", "3000000")
     junggu = record(result, "CDFF2241022008000059", "3010000")
     assert (jongno["floor"], junggu["floor"]) == ("2", "B1")  # "(2층)", "지층"
-    assert result.stats["pc_room"].duplicate_mgmt_no == 1
+    assert jongno["mgmt_no"] == "3000000-CDFF2241022008000059"
+    assert result.stats["pc_room"].duplicate_mgmt_no == 0
     cancelled = record(result, "CDFF2241022008000048")  # 등록취소, 인허가취소일자 2009-07-15
     assert (cancelled["status"], cancelled["closed_on"]) == ("other", date(2009, 7, 15))
     moved = record(result, "CDFF2241022012000002")  # 전출, 폐업일자 2012-09-11은 그대로 둔다
@@ -325,11 +334,11 @@ def test_food3_records_do_not_change_when_new_kinds_are_normalized_together() ->
         assert mixed.stats[code] == alone.stats[code]
 
 
-def test_mixing_changes_food3_surge_flags_finding_for_t111() -> None:
-    """발견(T-111에 넘김): 폐업 처리 급증일은 정규화 입력 전체로 세므로(docs/10 §5) 새 종류의
-    폐업이 같은 관할·날짜에 있으면 식품 3종 기록의 `bulk_closure`가 바뀐다. 그래서 T-130 가드가
-    새 종류의 적재를 막고 있다. 정의를 바꾸지 않고 지금 동작을 적는다 — T-111에서 기준율 그룹별로
-    셀지 정하면 이 테스트를 고친다.
+def test_count_groups_keep_food3_surge_flags() -> None:
+    """폐업 처리 급증일은 셈 묶음마다 센다(docs/10 §5, 2026-12-07 사용자 결정 — T-111).
+
+    새 종류(표시 전용)의 폐업이 같은 관할·날짜에 있어도 식품 3종 기록의 `bulk_closure`는 그대로다.
+    T-131 발견(정규화 입력 전체로 세면 바뀐다)은 셈 묶음을 하나로 줄였을 때의 결과로 남긴다.
     """
     food_kind = registry().members(FOOD3)[0]
     rows = []
@@ -350,9 +359,19 @@ def test_mixing_changes_food3_surge_flags_finding_for_t111() -> None:
         columns=list(FRAME_COLUMNS),
     )
     mix = compare_mixing(food, others, FOOD_INDEX, [food_kind])
-    assert (mix.surge_cells_alone, mix.surge_cells_mixed) == (0, 1)
-    assert (mix.bulk_alone, mix.bulk_mixed) == (0, 25)
-    assert mix.differing == {"bulk_closure": 25}
+    assert (mix.surge_cells_alone, mix.surge_cells_mixed) == (0, 0)
+    assert (mix.bulk_alone, mix.bulk_mixed) == (0, 0)
+    assert mix.differing == {}
+    # 셈 묶음을 하나로 줄이면(T-131 때의 정의) 그날 식품 25 + 미용 5 = 30건이 급증일이 된다
+    mixed = pd.concat([food, others], ignore_index=True)
+    together = normalize(
+        mixed, FOOD_INDEX, count_groups={code: "all" for code in mixed[LICENSE_TYPE].unique()}
+    )
+    flagged = together.records[together.records[LICENSE_TYPE] == food_kind]["bulk_closure"]
+    assert (together.surge_cells, int(flagged.sum())) == (1, 25)
+    # 셈 묶음마다: 미용업 5건은 그 묶음에서도 급증일이 아니다
+    apart = normalize(mixed, FOOD_INDEX)
+    assert (apart.surge_cells, sorted(apart.surge_by_group)) == (0, ["display_only", "food3"])
 
 
 # ---- T-138 옛 지번 표기: 실제 행 (docs/10 §1.1·§2.1) -----------------------------------------
@@ -518,7 +537,9 @@ def test_measure_file_on_fixture() -> None:
     assert measure.duplicate_mgmt_rows == 4 and measure.duplicate_key_rows == 0
     assert measure.pnu is None  # 법정동 파일 없이 쟀다
     assert measure.validation["checks"]["DV6"]["result"] == NOT_MEASURED
-    assert measure.validation["failed"] == ["DV2"]
+    # 내부 키 `{관할}-{관리번호}`(등록표 `mgmt_no_with_jurisdiction`, T-111)라 DV2를 통과한다
+    assert measure.validation["checks"]["DV2"] == {"result": "pass", "duplicates": 0}
+    assert measure.validation["failed"] == []
     beauty = measure_file(FILES["beauty"], kind("beauty"), registered=True)
     assert beauty.column_floor is not None and beauty.column_floor.fills >= 3
     report = render_report([measure, beauty], source_dir="가상", legal_dong=None)

@@ -14,14 +14,15 @@ from app.location.kind_out import (
     registry_ordered,
 )
 from app.location.kinds import (
+    DISPLAY_ONLY,
     FOOD3,
+    REGISTERED_BASE_RATE_GROUPS,
     REGISTRY_PATH,
     FloorColumns,
     KindGroup,
     LicenseKind,
     RegistryError,
-    StatsScopeError,
-    ensure_stats_scope,
+    base_rate_kinds,
     parse_registry,
     registry,
 )
@@ -356,12 +357,12 @@ def test_absent_or_renamed_away_columns_free_their_source_name() -> None:
     assert dict(swapped.columns) == {"소재지면적": "업태구분명", "업태구분명": "소재지면적"}
 
 
-def test_candidate_kinds_stay_closed_until_t111() -> None:
-    """T-110 후보 6종(2026-12-06 사용자 결정)은 등록표에 있지만 적재·기준율 밖이다.
+def test_candidate_kinds_are_display_only() -> None:
+    """T-110 후보 6종(2026-12-06 사용자 결정)은 기준율 그룹이 없다 — 표시 전용(ADR-033 개정).
 
-    ADR-033 통계 범위 가드.
-
-    T-111에서 적재를 열 때 이 테스트를 고친다.
+    T-111(2026-12-07 사용자 결정): 미용업·이용업·노래연습장업·PC방을 적재한다. 노래연습장업은
+    데이터셋 번호를 확인하기 전이라 아직 닫혀 있다(번호 없이는 `active = true`가 될 수 없다).
+    약국·안경업은 DV6 실패로 닫아 둔다.
     """
     current = registry()
     others = [kind for kind in current.kinds if kind.code not in FOOD3_KINDS]
@@ -373,28 +374,73 @@ def test_candidate_kinds_stay_closed_until_t111() -> None:
         "노래연습장업",
         "인터넷컴퓨터게임시설제공업",
     }
-    assert all(not kind.active and kind.base_rate_group is None for kind in others)
-    assert current.active_codes() == FOOD3_KINDS
+    assert all(kind.base_rate_group is None for kind in others)
+    assert {current.get(code).name for code in current.active_codes()} - set(
+        current.get(code).name for code in FOOD3_KINDS
+    ) == {"미용업", "이용업", "인터넷컴퓨터게임시설제공업"}
     # 원천 층 컬럼은 미용업·이용업만 (docs/10 §3.1, 2026-12-06 사용자 결정)
     assert sorted(kind.name for kind in current.kinds if kind.floor_columns) == ["미용업", "이용업"]
     # 노래연습장업 데이터셋 번호는 확인 전이라 비어 있다 (TODO(🔎 T-131))
     assert [kind.name for kind in current.kinds if kind.dataset is None] == ["노래연습장업"]
+    # 관리번호에 관할 코드를 붙이는 종류 (docs/03 D1.1, 2026-12-06 사용자 결정)
+    assert sorted(kind.name for kind in current.kinds if kind.mgmt_no_with_jurisdiction) == [
+        "노래연습장업",
+        "안경업",
+        "인터넷컴퓨터게임시설제공업",
+    ]
 
 
-# --- 통계 범위 가드 ----------------------------------------------------------------------------
+def test_display_group_names_follow_the_user_decision() -> None:
+    """업종 그룹 화면 이름 (2026-12-08 사용자 결정). 코드는 원천 분류 그대로."""
+    current = registry()
+    assert current.group(current.get("beauty").group).name == "미용·이용"
+    assert current.group(current.get("barber").group).name == "미용·이용"
+    assert current.group(current.get("karaoke").group).name == "노래방·PC방"
+    assert current.group(current.get("pc_room").group).name == "노래방·PC방"
 
 
-def test_stats_scope_passes_for_food3_only() -> None:
-    ensure_stats_scope(FOOD3_KINDS)
-    ensure_stats_scope([])
-    ensure_stats_scope(["virtual_food"], parse_registry(VALID))
+# --- 통계 범위 (ADR-033 개정, docs/10 §7.0) -----------------------------------------------------
 
 
-@pytest.mark.parametrize("codes", [["virtual_food", "virtual_shop"], ["virtual_food", "unlisted"]])
-def test_stats_scope_stops_outside_food3(codes: list[str]) -> None:
-    """기준율 그룹이 없거나 등록표에 없는 종류가 섞이면 이력·통계를 계산하지 않는다(ADR-033)."""
-    with pytest.raises(StatsScopeError, match=codes[1]):
-        ensure_stats_scope(codes, parse_registry(VALID))
+def test_base_rate_kinds_come_from_the_registry_group() -> None:
+    """통계에 쓰는 종류 = 기준율 그룹(food3) 종류.
+
+    표시 전용·등록표에 없는 종류는 들어가지 않는다."""
+    assert base_rate_kinds() == FOOD3_KINDS
+    assert base_rate_kinds(parse_registry(VALID)) == ("virtual_food",)
+
+
+def test_count_group_is_the_base_rate_group_or_display_only() -> None:
+    """셈 묶음(docs/10 §5): 기준율 그룹, 없으면 display_only. 등록표에 없는 종류도 display_only."""
+    parsed = parse_registry(VALID)
+    assert parsed.count_group("virtual_food") == FOOD3
+    assert parsed.count_group("virtual_shop") == DISPLAY_ONLY
+    assert parsed.count_group("unlisted") == DISPLAY_ONLY
+    assert parsed.count_groups(["virtual_food", "unlisted"]) == {
+        "virtual_food": FOOD3,
+        "unlisted": DISPLAY_ONLY,
+    }
+    assert DISPLAY_ONLY not in REGISTERED_BASE_RATE_GROUPS
+    current = registry()
+    assert {current.count_group(code) for code in FOOD3_KINDS} == {FOOD3}
+    assert {current.count_group(code) for code in ("beauty", "pc_room", "karaoke")} == {
+        DISPLAY_ONLY
+    }
+
+
+def test_record_key_adds_the_jurisdiction_only_when_registered() -> None:
+    """내부 키 (docs/03 D1.1): `mgmt_no_with_jurisdiction`인 종류만 `{관할}-{관리번호}`."""
+    keyed = parse_registry(
+        _replace("active = false\n", "active = false\nmgmt_no_with_jurisdiction = true\n")
+    ).get("virtual_shop")
+    assert keyed.mgmt_no_with_jurisdiction
+    assert keyed.record_key(" 3040000 ", "CDFF0001") == "3040000-CDFF0001"
+    plain = parse_registry(VALID).get("virtual_food")
+    assert plain.record_key("3040000", "3040000-101-2020-00001") == "3040000-101-2020-00001"
+    with pytest.raises(RegistryError, match="mgmt_no_with_jurisdiction"):
+        parse_registry(
+            _replace("active = false\n", 'active = false\nmgmt_no_with_jurisdiction = "yes"\n')
+        )
 
 
 # --- 응답 모양 (docs/30 §2 `license_kinds`, T-132) ----------------------------------------------
