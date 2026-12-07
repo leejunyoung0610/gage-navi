@@ -15,7 +15,13 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-from app.location.source_columns import MAY_BE_ABSENT, REMAPPABLE
+from app.location.source_columns import (
+    FIXED_NAME_COLUMNS,
+    MAY_BE_ABSENT,
+    OPTIONAL_COLUMNS,
+    REMAPPABLE,
+    SOURCE_COLUMNS,
+)
 
 REGISTRY_PATH = Path(__file__).with_name("license_kinds.toml")
 
@@ -195,6 +201,8 @@ def _parse_kind(entry: object, index: int, groups: frozenset[str]) -> LicenseKin
     label = _require_str(entry["label"], f"{where}.label") if "label" in entry else name
 
     columns, absent = _parse_columns(entry, where)
+    floor_columns = _parse_floor_columns(entry.get("floor_columns"), where)
+    _check_read_once(columns, absent, floor_columns, where)
     return LicenseKind(
         code=code,
         name=name,
@@ -206,7 +214,7 @@ def _parse_kind(entry: object, index: int, groups: frozenset[str]) -> LicenseKin
         active=active,
         columns=columns,
         absent_columns=absent,
-        floor_columns=_parse_floor_columns(entry.get("floor_columns"), where),
+        floor_columns=floor_columns,
     )
 
 
@@ -230,15 +238,17 @@ def _parse_columns(
         raise RegistryError(f"{where}.columns: 표여야 해요 (내부 컬럼 = 이 종류 파일의 컬럼)")
     columns: list[tuple[str, str]] = []
     for column, source in raw.items():
+        if column in FIXED_NAME_COLUMNS:
+            raise RegistryError(
+                f"{where}.columns: 적재·실측이 원천 행을 이 이름 그대로 읽어 이름을 바꿀 수 없어요 "
+                f"({column}) — docs/03 D1.1"
+            )
         if column not in REMAPPABLE:
             raise RegistryError(f"{where}.columns: 이름을 바꿀 수 없는 컬럼이에요 ({column})")
         source = _require_str(source, f"{where}.columns.{column}")
         if source == column:
             raise RegistryError(f"{where}.columns.{column}: 이름이 같으면 적지 않아요")
         columns.append((column, source))
-    sources = [source for _, source in columns]
-    if len(set(sources)) != len(sources):
-        raise RegistryError(f"{where}.columns: 파일 컬럼 하나를 두 번 쓸 수 없어요")
 
     absent = entry.get("absent_columns", [])
     if not isinstance(absent, list) or not all(isinstance(item, str) for item in absent):
@@ -271,6 +281,30 @@ def _parse_floor_columns(value: object, where: str) -> FloorColumns | None:
     if ground == basement:
         raise RegistryError(f"{place}: 지상층과 지하층이 같은 컬럼이에요")
     return FloorColumns(ground=ground, basement=basement)
+
+
+def _check_read_once(
+    columns: tuple[tuple[str, str], ...],
+    absent: frozenset[str],
+    floor: FloorColumns | None,
+    where: str,
+) -> None:
+    """이 종류 파일에서 읽는 컬럼(이름을 바꾼 것·바꾸지 않은 것·선택 컬럼·층 컬럼)이 모두 다르다.
+
+    `columns = { "소재지면적" = "사업장명" }`이면 사업장명을 면적으로도 읽게 된다 (T-139).
+    파일에 없다고 적은 컬럼(`absent_columns`)은 읽지 않으므로 세지 않는다.
+    """
+    renamed = dict(columns)
+    readers: dict[str, list[str]] = {}
+    for column in (*SOURCE_COLUMNS, *OPTIONAL_COLUMNS):
+        if column not in absent:
+            readers.setdefault(renamed.get(column, column), []).append(column)
+    if floor is not None:
+        readers.setdefault(floor.ground, []).append("floor_columns.ground")
+        readers.setdefault(floor.basement, []).append("floor_columns.basement")
+    shared = [f"{source} ← {', '.join(used)}" for source, used in readers.items() if len(used) > 1]
+    if shared:
+        raise RegistryError(f"{where}: 파일 컬럼 하나를 두 번 읽을 수 없어요: {'; '.join(shared)}")
 
 
 def _unique(codes: Iterable[str], what: str) -> None:
