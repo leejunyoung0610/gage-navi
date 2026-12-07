@@ -3,8 +3,13 @@
     python -m jobs.normalize_licenses [--unchanged rest_restaurant]
 
 종류별 최신 스냅샷의 `license_raw`를 `license_record`로 정규화하고 DV1~DV10 결과를
-`data_snapshot.validation.normalize`에 적는다. 실패 검사가 있으면 기존 데이터를 그대로 두고
-종료 코드 1. 같은 스냅샷으로 다시 실행하면 같은 결과가 된다.
+`data_snapshot.validation.normalize`에 적는다. 같은 스냅샷으로 다시 실행하면 같은 결과가 된다.
+
+종료 코드 (docs/runbooks/monthly-refresh.md 2단계):
+- 0: 모든 스냅샷을 반영했다
+- 2: 반영했지만 검증에 실패한 표시 전용 종류는 지난 반영 값으로 두었다(`held_back`, T-140).
+  기준율 그룹 종류는 반영됐으니 다음 단계(미갱신 표시·층 이력·기준율)로 간다
+- 1: 반영하지 않았다(기준율 그룹 종류의 실패, 섞임 등) — 기존 데이터 그대로
 """
 
 import argparse
@@ -26,6 +31,7 @@ def summary(result: NormalizeResult, seconds: float) -> dict[str, object]:
         "records": result.records,
         "surge_days": result.surge_days,
         "declared_unchanged": list(result.declared_unchanged),
+        "held_back": [held.as_json() for held in result.held_back],
         "snapshots": [
             {
                 "snapshot_id": snapshot.snapshot_id,
@@ -74,7 +80,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"정규화 실패: {exc}", file=sys.stderr)
         return 1
     print(json.dumps(summary(result, time.perf_counter() - started), ensure_ascii=False))
-    return 0 if result.applied else 1
+    if not result.applied:
+        return 1
+    return 2 if result.held_back else 0
 
 
 if __name__ == "__main__":
