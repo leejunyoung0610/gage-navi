@@ -15,7 +15,7 @@ import pandas as pd
 
 from app.address.jurisdiction import jurisdiction_sigungu
 from app.address.pnu import SIDO, LegalDongIndex, is_seoul_address, parse_jibun
-from app.location.kinds import LicenseKind, registry
+from app.location.kinds import LicenseKind, Registry, registry
 from app.location.normalize.bulk_closure import (
     CLOSED_ON,
     COUNT,
@@ -55,7 +55,11 @@ from app.location.source_columns import Y as Y_COLUMN
 # 2026.12.3 (T-139): 서울 밖 시도 이름을 붙여 쓴 지번(`경기도고양시…동 123-4`)은 옛 표기 예외로
 # 서울 행이 되지 않고 옛 표기로 읽지 않는다(docs/10 §1.1·§2.1). 지금 원천 파일 10개에 그런 행이
 # 없어 식품 3종·새 종류 모두 값이 바뀌지 않는다
-PARSE_VERSION = "2026.12.3"
+# 2026.12.4 (T-111): 폐업 처리 급증일을 셈 묶음(기준율 그룹, 그룹 없는 종류는
+# `display_only`)마다 센다(docs/10 §5). 등록표 `mgmt_no_with_jurisdiction` 종류의 내부 키
+# `{개방자치단체코드}-{관리번호}`(docs/03 D1.1). 식품 3종만 있으면 값이 바뀌지 않는다
+# (골든 `test_food3_normalize_golden`)
+PARSE_VERSION = "2026.12.4"
 
 LICENSE_TYPE = "license_type"
 SNAPSHOT_ID = "snapshot_id"
@@ -64,10 +68,11 @@ SNAPSHOT_ID = "snapshot_id"
 STATUS_MAP = {"영업/정상": "open", "폐업": "closed", "휴업": "suspended"}
 # 식품 3종 밖 종류에서 실측한 값 (T-131, 2026-12-06 사용자 결정 — docs/03 D1.1).
 # 둘 다 `other`로 두고 폐업으로 세지 않는다. 원문은 `status_raw`에 남는다
-# (화면 이름 "등록취소"·"전출"은 T-111)
 CANCELLED = "취소/말소/만료/정지/중지"
 TRANSFERRED = "제외/삭제/전출"
 OTHER_STATUS_MAP = {CANCELLED: "other", TRANSFERRED: "other"}
+# 두 값의 화면 이름 (docs/03 D1.1 표, 2026-12-06 사용자 결정). API 기록의 `status_label`(T-111)
+OTHER_STATUS_LABELS = {CANCELLED: "등록취소", TRANSFERRED: "전출"}
 # 원천이 날짜를 모를 때 넣은 자리표시 값(T-131 실측, docs/03 D1.1). 날짜로 쓰지 않는다(ADR-003)
 PLACEHOLDER_DATES = frozenset({date(1900, 1, 1)})
 FLOOR_FROM_COLUMNS = "floor_columns"  # `floor_source` 값 (docs/10 §3.1)
@@ -119,12 +124,31 @@ class TypeStats:
 
 
 @dataclass(frozen=True)
+class SurgeCount:
+    """셈 묶음 하나에서 탐지한 급증일 수 (DV9)."""
+
+    cells: int  # (관할, 날짜)
+    dates: int  # 서로 다른 날짜
+
+
+@dataclass(frozen=True)
 class Normalized:
     records: pd.DataFrame  # `RECORD_COLUMNS`
-    surge_days: pd.DataFrame  # `SURGE_COLUMNS`
+    surge_days: pd.DataFrame  # `SURGE_COLUMNS` — 모든 셈 묶음을 이은 것
     stats: dict[str, TypeStats]  # license_type →
-    surge_cells: int
-    surge_dates: int
+    surge_cells: int  # 모든 셈 묶음의 (관할, 날짜) 수
+    surge_dates: int  # 모든 셈 묶음에서 서로 다른 날짜 수
+    # 셈 묶음(docs/10 §5) → 그 묶음의 급증일(`SURGE_COLUMNS`). 정규화 입력에 그 묶음의 종류가 있으면
+    # 급증일이 없어도 빈 표로 있다
+    surge_by_group: dict[str, pd.DataFrame] = field(default_factory=dict)
+    count_groups: dict[str, str] = field(default_factory=dict)  # license_type → 셈 묶음
+
+    def surge_count(self, license_type: str) -> SurgeCount:
+        """그 종류의 셈 묶음에서 탐지한 급증일 수 (스냅샷마다 적는 DV9)."""
+        days = self.surge_by_group.get(self.count_groups.get(license_type, ""))
+        if days is None:
+            return SurgeCount(0, 0)
+        return SurgeCount(len(days), int(days["closed_on"].nunique()))
 
 
 RECORD_COLUMNS = (
@@ -186,9 +210,29 @@ def status_map(kind: LicenseKind | None) -> Mapping[str, str]:
     return STATUS_MAP | OTHER_STATUS_MAP
 
 
-def _status_maps(codes: Iterable[str]) -> dict[str, Mapping[str, str]]:
-    kinds = {kind.code: kind for kind in registry().kinds}
+def _status_maps(codes: Iterable[str], current: Registry) -> dict[str, Mapping[str, str]]:
+    kinds = {kind.code: kind for kind in current.kinds}
     return {code: status_map(kinds.get(code)) for code in codes}
+
+
+def _record_keys(raw: pd.DataFrame, current: Registry) -> pd.DataFrame:
+    """내부 키 `mgmt_no` (docs/03 D1.1, T-111): 등록표 `mgmt_no_with_jurisdiction`인 종류는
+    `{개방자치단체코드}-{관리번호}`. 해당 종류가 없으면 입력을 그대로 돌려준다(복사하지 않는다)."""
+    kinds = {kind.code: kind for kind in current.kinds if kind.mgmt_no_with_jurisdiction}
+    keyed = raw[LICENSE_TYPE].isin(list(kinds))
+    if not keyed.any():
+        return raw
+    raw = raw.copy()
+    raw.loc[keyed, MGMT_NO] = [
+        kinds[str(code)].record_key(str(jurisdiction), str(number))
+        for code, jurisdiction, number in zip(
+            raw.loc[keyed, LICENSE_TYPE],
+            raw.loc[keyed, JURISDICTION_COLUMN],
+            raw.loc[keyed, MGMT_NO],
+            strict=True,
+        )
+    ]
+    return raw
 
 
 def _optional(frame: pd.DataFrame, column: str) -> "pd.Series[str]":
@@ -274,18 +318,26 @@ def normalize(
     index: LegalDongIndex,
     no_fixed_place: Mapping[str, frozenset[str]] | None = None,
     statuses: Mapping[str, Mapping[str, str]] | None = None,
+    *,
+    kinds: Registry | None = None,
+    count_groups: Mapping[str, str] | None = None,
 ) -> Normalized:
     """`raw`: `SOURCE_COLUMNS` + `license_type` + `snapshot_id`, 값은 모두 원문 문자열.
 
     선택 컬럼 `인허가취소일자`·`FLOOR_COLUMN_GROUND`·`FLOOR_COLUMN_BASEMENT`는 있으면 읽고
     없으면 빈 값으로 본다(종류별 파일 → 이 모양: `app/location/ingest/kind_format.py`, T-131).
+    `관리번호`는 원문 그대로 받고, 내부 키는 등록표로 만든다(`LicenseKind.record_key`, T-111).
     `no_fixed_place`: 종류 → 고정된 자리가 없는 업태. 없으면 등록표 값(docs/10 §1.1).
     `statuses`: 종류 → 받는 영업상태 값(`status_map`). 없으면 등록표로 정한다.
+    `kinds`: 업종 등록표. 없으면 저장소 등록표.
+    `count_groups`: 종류 → 셈 묶음(docs/10 §5). 없으면 등록표(`Registry.count_group`).
     """
-    fixed_rules = registry().no_fixed_place() if no_fixed_place is None else no_fixed_place
+    current = registry() if kinds is None else kinds
+    fixed_rules = current.no_fixed_place() if no_fixed_place is None else no_fixed_place
     stats = {str(kind): TypeStats() for kind in raw[LICENSE_TYPE].unique()}
-    status_rules = _status_maps(stats) if statuses is None else statuses
-    raw = raw.reset_index(drop=True)
+    status_rules = _status_maps(stats, current) if statuses is None else statuses
+    groups = current.count_groups(stats) if count_groups is None else dict(count_groups)
+    raw = _record_keys(raw.reset_index(drop=True), current)
     for license_type, stat in stats.items():
         group = raw[raw[LICENSE_TYPE] == license_type]
         stat.input_rows = len(group)
@@ -452,20 +504,49 @@ def normalize(
         }
     )
 
-    # ---- 폐업 처리 급증일 (docs/10 §5): 식품 3종 합산
+    # ---- 폐업 처리 급증일 (docs/10 §5): 셈 묶음(기준율 그룹, 그룹 없는 종류는 한 묶음)마다 합산
     closures = pd.DataFrame(
         {
             JURISDICTION: records["jurisdiction_code"],
             CLOSED_ON: records["closed_on"].where(records["status"] == "closed", None),
         }
     )
-    days = detect_bulk_days(closures)
-    records["bulk_closure"] = flag_bulk_closure(closures, days).to_numpy()
+    record_group = records["license_type"].map(groups).fillna("")
+    frame_group = kind.map(groups).fillna("")
+    bulk = pd.Series(False, index=records.index)
+    surge_by_group: dict[str, pd.DataFrame] = {}
+    for count_group in sorted({groups.get(code, "") for code in stats}):
+        in_group = (record_group == count_group).to_numpy()
+        days = detect_bulk_days(closures[in_group])
+        bulk[in_group] = flag_bulk_closure(closures[in_group], days).to_numpy()
+        # 관할 이름도 그 셈 묶음의 기록 주소로 정한다
+        labels = _sigungu_label(frame[(frame_group == count_group).to_numpy()])
+        surge_by_group[count_group] = _surge_frame(days, labels)
+    records["bulk_closure"] = bulk.to_numpy()
     kept["surge_records"] = records["bulk_closure"]
     _tally(stats, kept, records["license_type"])
 
-    labels = _sigungu_label(frame)
-    surge_days = pd.DataFrame(
+    surge_days = pd.concat(
+        [surge_by_group[group] for group in sorted(surge_by_group)]
+        or [_surge_frame(detect_bulk_days(closures.iloc[:0]), pd.Series(dtype=object))],
+        ignore_index=True,
+    )
+    # 빈 값은 열 종류와 상관없이 `None`으로 통일한다 (DB의 NULL)
+    records = records.astype(object).where(records.notna(), None)
+    return Normalized(
+        records=records,
+        surge_days=surge_days,
+        stats=stats,
+        surge_cells=len(surge_days),
+        surge_dates=int(surge_days["closed_on"].nunique()),
+        surge_by_group=surge_by_group,
+        count_groups={code: groups.get(code, "") for code in stats},
+    )
+
+
+def _surge_frame(days: pd.DataFrame, labels: "pd.Series[str]") -> pd.DataFrame:
+    """탐지한 (관할, 날짜) → `SURGE_COLUMNS` 표."""
+    surge = pd.DataFrame(
         {
             "jurisdiction_code": days[JURISDICTION],
             "closed_on": days[CLOSED_ON],
@@ -474,15 +555,7 @@ def normalize(
             "median": days[MEDIAN].astype(float),
         }
     )
-    surge_days["jurisdiction_label"] = surge_days["jurisdiction_label"].where(
-        surge_days["jurisdiction_label"].notna(), None
+    surge["jurisdiction_label"] = surge["jurisdiction_label"].where(
+        surge["jurisdiction_label"].notna(), None
     )
-    # 빈 값은 열 종류와 상관없이 `None`으로 통일한다 (DB의 NULL)
-    records = records.astype(object).where(records.notna(), None)
-    return Normalized(
-        records=records,
-        surge_days=surge_days,
-        stats=stats,
-        surge_cells=len(days),
-        surge_dates=int(days[CLOSED_ON].nunique()),
-    )
+    return surge

@@ -2,7 +2,8 @@
 
     python -m jobs.record_data_quality [--dir reports/data_quality]
 
-현재 스냅샷의 `license_record`에서 센다. `<dir>/short_closures.csv`에 이번 기준일 줄을 바꿔 넣고
+현재 스냅샷의 `license_record` 중 기준율 그룹(`food3`) 기록에서 센다(정의가 `F` — docs/10 §7.0).
+`<dir>/short_closures.csv`에 이번 기준일 줄을 바꿔 넣고
 `<dir>/README.md`(개업연도 × 기준일 표)를 다시 그린다. 같은 입력이면 같은 결과다.
 정의·30일의 출처는 `app/location/stats/quality.py`.
 """
@@ -18,6 +19,7 @@ from sqlalchemy import text
 
 from app.core.db import get_engine
 from app.core.snapshot import CURRENT_SNAPSHOTS_SQL, current_as_of
+from app.location.kinds import base_rate_kinds
 from app.location.stats.quality import merge, read_csv, render, short_closure_rows, to_csv
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -30,9 +32,20 @@ async def _load() -> tuple[pd.DataFrame, object, str]:
     try:
         async with engine.connect() as conn:
             as_of = await current_as_of(conn)
-            ids = sorted(int(row.id) for row in await conn.execute(text(CURRENT_SNAPSHOTS_SQL)))
+            kinds = list(base_rate_kinds())
+            ids = sorted(
+                int(row.id)
+                for row in await conn.execute(text(CURRENT_SNAPSHOTS_SQL))
+                if str(row.license_type) in kinds
+            )
             rows = (
-                await conn.execute(text(f"SELECT {', '.join(_COLUMNS)} FROM license_record"))
+                await conn.execute(
+                    text(
+                        f"SELECT {', '.join(_COLUMNS)} FROM license_record "
+                        "WHERE license_type = ANY(:kinds)"
+                    ),
+                    {"kinds": kinds},
+                )
             ).all()
     finally:
         await engine.dispose()

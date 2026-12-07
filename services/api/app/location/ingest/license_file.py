@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.address.jurisdiction import jurisdiction_sigungu
 from app.address.pnu import is_seoul_address
-from app.location.kinds import Registry, StatsScopeError, ensure_stats_scope, registry
+from app.location.kinds import LicenseKind, Registry, registry
 
 # 컬럼 이름은 `source_columns`가 정본이다(T-131). 다른 모듈이 여기서도 읽으므로 다시 내보낸다
 from app.location.source_columns import JIBUN_ADDR as JIBUN_ADDR
@@ -130,16 +130,16 @@ async def ingest_file(
     그 스냅샷이 되돌린 것(`rolled_back`, T-114)이면 `reapply`일 때만 새 스냅샷으로 다시 적재하고,
     아니면 `LicenseFileError`로 멈춘다(되돌린 파일을 모르고 다시 적용하지 않게).
     `kinds`: 업종 등록표(테스트용). 없으면 저장소 등록표.
+
+    등록표에서 적재가 열린(`active = true`) 종류는 기준율 그룹과 상관없이 받는다 — 기준율
+    그룹이 없는 종류는 표시 전용이고 통계 잡이 고른다(ADR-033 개정, docs/10 §7.0).
+    `license_raw.mgmt_no`는 내부 키다(`LicenseKind.record_key` — 관할 코드를 붙이는 종류가
+    있다, docs/03 D1.1).
     """
     current = registry() if kinds is None else kinds
     if license_type not in current.active_codes():
         raise LicenseFileError(f"알 수 없는 인허가 종류: {license_type}")
-    # 기준율 그룹 밖 종류의 스냅샷이 생기면 정규화가 매달 멈추므로(T-130 가드) 입구에서 막는다.
-    # T-111에서 표시용 이력과 통계용 기록을 나눌 때 푼다 (ADR-033)
-    try:
-        ensure_stats_scope([license_type], current)
-    except StatsScopeError as exc:
-        raise LicenseFileError(str(exc)) from exc
+    kind = current.get(license_type)
     info = inspect_file(path)
 
     async with engine.begin() as conn:
@@ -197,7 +197,7 @@ async def ingest_file(
         raw_conn = await conn.get_raw_connection()
         await raw_conn.driver_connection.copy_records_to_table(  # type: ignore[union-attr]
             "license_raw",
-            records=_records(path, info.encoding, snapshot_id, license_type, counters),
+            records=_records(path, info.encoding, snapshot_id, kind, counters),
             columns=("snapshot_id", "license_type", "mgmt_no", "payload"),
         )
 
@@ -241,13 +241,14 @@ class _Counters:
 
 
 def _records(
-    path: Path, encoding: str, snapshot_id: int, license_type: str, counters: _Counters
+    path: Path, encoding: str, snapshot_id: int, kind: LicenseKind, counters: _Counters
 ) -> Iterator[tuple[int, str, str, str]]:
     seen: set[str] = set()
     for row in iter_rows(path, encoding):
-        mgmt_no = row[MGMT_NO]
-        if not mgmt_no:
+        if not row[MGMT_NO]:
             raise LicenseFileError(f"{counters.rows + 1}번째 행: 관리번호가 비어 있습니다")
+        # 내부 키 (docs/03 D1.1). 겹침 검사도 내부 키로 한다 — DV2와 같은 키
+        mgmt_no = kind.record_key(row.get(JURISDICTION, ""), row[MGMT_NO])
         if mgmt_no in seen:
             raise LicenseFileError(f"관리번호가 중복됩니다: {mgmt_no}")
         seen.add(mgmt_no)
@@ -259,4 +260,4 @@ def _records(
             counters.time_unparsed += 1
         elif counters.updated_max is None or updated > counters.updated_max:
             counters.updated_max = updated
-        yield snapshot_id, license_type, mgmt_no, json.dumps(row, ensure_ascii=False)
+        yield snapshot_id, kind.code, mgmt_no, json.dumps(row, ensure_ascii=False)

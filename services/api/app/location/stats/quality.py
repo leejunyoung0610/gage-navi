@@ -43,7 +43,7 @@ def _order(label: str) -> tuple[int, str]:
 
 
 def short_closure_rows(records: pd.DataFrame, as_of: date, snapshot_ids: str) -> list[QualityRow]:
-    """`records`는 `license_record` 전체.
+    """`records`는 `license_record`의 기준율 그룹 기록 전체(docs/10 §7.0 — 잡이 고른다).
 
     열: `pnu, floor, no_fixed_place, status, opened_on, closed_on`.
     """

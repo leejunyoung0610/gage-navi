@@ -1,8 +1,8 @@
 """인허가 원천 파일 형식 실측 (T-131, docs/03 D1.1, data/README.md).
 
 파일 하나를 그 종류의 형식(등록표)으로 읽어 형식·값 분포를 재고, `normalize()`와 데이터 검증
-(DV1~DV10, docs/50 §2)을 그 파일만으로 돌린 결과를 함께 낸다. DB를 쓰지 않는다 — 새 종류는
-T-111 전까지 적재하지 않는다(ADR-033 통계 범위 가드). 리포트 파일은
+(DV1~DV10, docs/50 §2)을 그 파일만으로 돌린 결과를 함께 낸다. DB를 쓰지 않는다 — 적재 전에
+파일만 재는 도구다(새 종류를 더하는 순서: docs/runbooks/add-license-kind.md). 리포트 파일은
 `jobs.measure_license_files`가 쓴다.
 
 원문 값(업소 이름·주소·전화번호)은 리포트에 넣지 않는다. 값 분포와 건수만 쓴다.
@@ -280,9 +280,8 @@ def measure_file(
     stat = result.stats.get(kind.code)
     if stat is None:  # 빈 파일
         raise ValueError(f"{path.name}: 행이 없습니다")
-    validation: dict[str, Any] = build_validation(
-        stat, None, result.surge_cells, result.surge_dates
-    )
+    surge = result.surge_count(kind.code)
+    validation: dict[str, Any] = build_validation(stat, None, surge.cells, surge.dates)
     if index is None:
         validation["checks"]["DV6"]["result"] = NOT_MEASURED
         validation["failed"] = [name for name in validation["failed"] if name != "DV6"]
@@ -419,8 +418,10 @@ def compare_mixing(
     """`food`(식품 3종 정규화 입력)만 정규화한 기록과 `others`를 더해 정규화한 기록 중
     식품 3종을 비교한다.
 
-    폐업 처리 급증일(docs/10 §5)은 정규화 입력 전체로 세므로 섞으면 달라질 수 있다 — 그 차이를
-    `bulk_closure`·`surge_cells`로 보인다(T-111에서 정의를 정한다).
+    폐업 처리 급증일(docs/10 §5)은 셈 묶음(기준율 그룹, 그룹 없는 종류는 한 묶음)마다
+    세므로(T-111) 기준율 그룹이 없는 종류를 섞어도 식품 3종은 같아야 한다 — 그 확인을
+    `bulk_closure`·`surge_cells`로 보인다(`surge_cells_mixed`는 섞어 정규화한 결과의 식품 3종
+    셈 묶음 값).
     """
     alone = normalize(food, index, statuses=statuses)
     mixed = normalize(pd.concat([food, others], ignore_index=True), index, statuses=statuses)
@@ -438,7 +439,8 @@ def compare_mixing(
         food_records=len(left),
         differing=differing,
         surge_cells_alone=alone.surge_cells,
-        surge_cells_mixed=mixed.surge_cells,
+        # 섞어 정규화한 결과에서 식품 3종 셈 묶음의 (관할, 날짜) 수 (다른 셈 묶음은 세지 않는다)
+        surge_cells_mixed=mixed.surge_count(food_kinds[0]).cells if food_kinds else 0,
         bulk_alone=int(alone.records["bulk_closure"].sum()),
         bulk_mixed=int(mixed_food["bulk_closure"].sum()),
     )
@@ -585,7 +587,7 @@ def render_report(
         + (f" --food-dir {food_dir}" if food_dir else "")
         + "`로 만든 파일이다(T-131, docs/03 D1.1). 같은 파일이면 같은 결과가 나온다. "
         f"정규화는 `parse_version` {PARSE_VERSION}의 `normalize()`를 파일마다 따로 돌렸다"
-        "(DB를 쓰지 않는다 — ADR-033 통계 범위 가드). 업소 이름·주소는 적지 않는다.",
+        "(DB를 쓰지 않는다 — 적재 전에 파일만 잰다). 업소 이름·주소는 적지 않는다.",
         "",
         "- 층 비율의 분모는 `license_record`에 들어갈 기록(서울 행 − DV4 격리)이고, 2005년 이후는 "
         "DV7과 같은 기준(인허가일자 2005-01-01 이후)이다",

@@ -29,6 +29,10 @@ FOOD3 = "food3"
 # 사전 등록을 마친 기준율 그룹 (docs/10 §7.2). 그룹을 더하려면 정의·판정 기준을 먼저 사전 등록하고
 # `method_version`을 올린다(ADR-033). 등록표가 여기 없는 그룹을 쓰면 읽기에서 멈춘다
 REGISTERED_BASE_RATE_GROUPS = (FOOD3,)
+# 셈 묶음 (docs/10 §5·§6, T-111): 기준율 그룹이 없는 종류(표시 전용)를 모두 한데 묶은 이름.
+# 폐업 처리 급증일과 신고 지연 의심은 셈 묶음 안에서만 센다(`Registry.count_group`)
+DISPLAY_ONLY = "display_only"
+assert DISPLAY_ONLY not in REGISTERED_BASE_RATE_GROUPS
 
 _CODE = re.compile(r"[a-z][a-z0-9_]*")  # fullmatch로 쓴다 (`$`는 끝 줄바꿈을 받는다)
 _DATASET = re.compile(r"[0-9]+")
@@ -44,6 +48,8 @@ _KIND_OPTIONAL = frozenset(
         "columns",
         "absent_columns",
         "floor_columns",
+        # 관리번호가 관할마다 따로 매겨진 종류: 내부 키 = `{개방자치단체코드}-{관리번호}` (T-111)
+        "mgmt_no_with_jurisdiction",
     }
 )
 _FLOOR_COLUMN_KEYS = frozenset({"ground", "basement"})
@@ -51,10 +57,6 @@ _FLOOR_COLUMN_KEYS = frozenset({"ground", "basement"})
 
 class RegistryError(ValueError):
     """등록표 파일이 규칙에 맞지 않거나, 등록표에 없는 종류를 찾았다."""
-
-
-class StatsScopeError(RuntimeError):
-    """사전 등록한 기준율 그룹 밖의 종류로 이력·통계를 계산하려 했다 (ADR-033)."""
 
 
 @dataclass(frozen=True)
@@ -86,12 +88,26 @@ class LicenseKind:
     columns: tuple[tuple[str, str], ...] = ()
     absent_columns: frozenset[str] = frozenset()  # 이 종류의 파일에 없는 내부 컬럼
     floor_columns: FloorColumns | None = None
+    # 내부 키 `mgmt_no` = `{개방자치단체코드}-{관리번호}` (docs/03 D1.1, 2026-12-06 사용자
+    # 결정 — T-111). 관리번호가 관할마다 따로 매겨져 파일 안에서 겹치는 종류만
+    mgmt_no_with_jurisdiction: bool = False
 
     def source_column(self, column: str) -> str | None:
         """내부 컬럼 → 이 종류 파일의 컬럼 이름. 파일에 없다고 적힌 컬럼이면 `None`."""
         if column in self.absent_columns:
             return None
         return dict(self.columns).get(column, column)
+
+    def record_key(self, jurisdiction: str, mgmt_no: str) -> str:
+        """원천 행 → 내부 키 `mgmt_no` (docs/03 D1.1, docs/04 `license_record`).
+
+        `mgmt_no_with_jurisdiction`인 종류는 `{개방자치단체코드}-{관리번호}`(관할 코드는 정규화의
+        `jurisdiction_code`처럼 앞뒤 공백을 뗀다), 아니면 원천 관리번호 그대로. 적재와 정규화가
+        이 함수 하나로 만든다(T-111).
+        """
+        if self.mgmt_no_with_jurisdiction:
+            return f"{jurisdiction.strip()}-{mgmt_no}"
+        return mgmt_no
 
 
 @dataclass(frozen=True)
@@ -130,6 +146,21 @@ class Registry:
     def members(self, base_rate_group: str) -> tuple[str, ...]:
         """기준율 그룹에 속한 종류 코드 (등록표 순서)."""
         return tuple(kind.code for kind in self.kinds if kind.base_rate_group == base_rate_group)
+
+    def count_group(self, code: str) -> str:
+        """종류의 셈 묶음 (docs/10 §5): 기준율 그룹, 없으면 `DISPLAY_ONLY`.
+
+        등록표에 없는 종류(DB를 새 등록표로 동기화했는데 이 프로세스는 옛 등록표인 배포 사이)도
+        기준율 그룹이 없는 것으로 본다 — 기준율 통계에 넣지 않는다(ADR-033 개정).
+        """
+        for kind in self.kinds:
+            if kind.code == code:
+                return kind.base_rate_group or DISPLAY_ONLY
+        return DISPLAY_ONLY
+
+    def count_groups(self, codes: Iterable[str]) -> dict[str, str]:
+        """종류 코드 → 셈 묶음 (`count_group`)."""
+        return {code: self.count_group(code) for code in codes}
 
     def no_fixed_place(self) -> dict[str, frozenset[str]]:
         """종류 코드 → 고정된 자리가 없는 업태 (docs/10 §1.1)."""
@@ -203,6 +234,9 @@ def _parse_kind(entry: object, index: int, groups: frozenset[str]) -> LicenseKin
     columns, absent = _parse_columns(entry, where)
     floor_columns = _parse_floor_columns(entry.get("floor_columns"), where)
     _check_read_once(columns, absent, floor_columns, where)
+    with_jurisdiction = entry.get("mgmt_no_with_jurisdiction", False)
+    if not isinstance(with_jurisdiction, bool):
+        raise RegistryError(f"{where}.mgmt_no_with_jurisdiction: true 또는 false여야 해요")
     return LicenseKind(
         code=code,
         name=name,
@@ -215,6 +249,7 @@ def _parse_kind(entry: object, index: int, groups: frozenset[str]) -> LicenseKin
         columns=columns,
         absent_columns=absent,
         floor_columns=floor_columns,
+        mgmt_no_with_jurisdiction=with_jurisdiction,
     )
 
 
@@ -348,20 +383,11 @@ def registry() -> Registry:
     return load_registry()
 
 
-def ensure_stats_scope(codes: Iterable[str], reg: Registry | None = None) -> None:
-    """이력·통계 계산에 들어갈 종류가 모두 사전 등록한 기준율 그룹(`food3`)인지 확인한다.
+def base_rate_kinds(reg: Registry | None = None) -> tuple[str, ...]:
+    """기준율 통계에 쓰는 종류: 기준율 카드의 그룹(`food3`)에 속한 종류, 등록표 순서.
 
-    층 이력(과거 폐업 횟수·층 규모)과 폐업 처리 급증일은 `license_record` 전체로 계산하므로,
-    그룹 밖 종류가 들어오면 사전 등록한 기준율·판정이 말없이 바뀐다. T-111에서 표시용 이력과 통계용
-    기록을 나누기 전까지는 멈춘다(ADR-033 — "정하기 전에는 기준율 카드 값이 바뀌지 않는다").
+    통계 값(`record_prior`, 화면 층 규모·과거 폐업 횟수, `base_rate`, 모형 카드, 업종별 지표, 자료
+    품질)은 이 종류의 기록만으로 계산한다. 종류 코드가 아니라 등록표 `base_rate_group`으로 고르므로
+    기준율 그룹이 없는 종류(표시 전용)를 더해도 바뀌지 않는다(docs/10 §7.0, ADR-033 개정).
     """
-    current = reg if reg is not None else registry()
-    groups = {kind.code: kind.base_rate_group for kind in current.kinds}
-    # 등록표에 없는 종류(등록표를 고치고 동기화 전)도 그룹 밖으로 본다
-    outside = sorted({code for code in codes if groups.get(code) != FOOD3})
-    if outside:
-        raise StatsScopeError(
-            "기준율 그룹(food3) 밖 종류가 데이터에 있어요: "
-            f"{', '.join(outside)}. 표시용 이력과 통계용 기록을 나누기 전에는(T-111) 이력·통계를 "
-            "다시 계산하지 않아요 (ADR-033)."
-        )
+    return (reg if reg is not None else registry()).members(FOOD3)

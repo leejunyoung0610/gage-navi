@@ -14,14 +14,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.address.pnu import LegalDongIndex
+from app.location.ingest.kind_format import FRAME_COLUMNS, KindFormatError, column_plan
 from app.location.ingest.license_file import parse_source_time
-from app.location.kinds import StatsScopeError, ensure_stats_scope
+from app.location.kinds import Registry, RegistryError, registry
 from app.location.normalize.records import (
-    LICENSE_TYPE,
     PARSE_VERSION,
     RECORD_COLUMNS,
-    SNAPSHOT_ID,
-    SOURCE_COLUMNS,
     Normalized,
     normalize,
 )
@@ -97,8 +95,15 @@ ON CONFLICT (license_type, mgmt_no) DO UPDATE SET
 """
 _SURGE_INSERT = """
 INSERT INTO closure_surge_day
-  (jurisdiction_code, closed_on, jurisdiction_label, closure_count, median_daily, parse_version)
-VALUES (:jurisdiction_code, :closed_on, :jurisdiction_label, :closure_count, :median, :version)
+  (count_group, jurisdiction_code, closed_on, jurisdiction_label, closure_count, median_daily,
+   parse_version)
+VALUES (:count_group, :jurisdiction_code, :closed_on, :jurisdiction_label, :closure_count, :median,
+        :version)
+"""
+# 스냅샷의 원천 컬럼 이름 (적재가 파일 행을 원문 컬럼명 그대로 payload에 넣었다 — 행마다 같다)
+_HEADER = """
+SELECT key FROM (SELECT payload FROM license_raw WHERE snapshot_id = :id LIMIT 1) first_row,
+  jsonb_object_keys(first_row.payload) AS key
 """
 _SET_VALIDATION = """
 UPDATE data_snapshot
@@ -108,18 +113,53 @@ WHERE id = :id
 """
 
 
-async def _read_raw(conn: AsyncConnection, snapshot_ids: list[int]) -> pd.DataFrame:
+async def _read_snapshot(
+    conn: AsyncConnection, snapshot_id: int, license_type: str, kinds: Registry
+) -> pd.DataFrame:
+    """스냅샷 하나의 원본 행 → 정규화 입력(`kind_format.FRAME_COLUMNS`).
+
+    종류별 파일 형식(등록표 `columns`·`absent_columns`·`floor_columns`)으로 `payload`의 원문 컬럼을
+    내부 컬럼에 맞춘다(`kind_format.column_plan` — 파일 실측과 같은 규칙, T-111). 등록표가 있다고 한
+    컬럼이 원본에 없으면 멈춘다.
+    """
+    try:
+        kind = kinds.get(license_type)
+    except RegistryError as exc:
+        raise NormalizeError(
+            f"{exc} — 등록표를 고쳤다면 배포가 끝났는지 확인해요 (스냅샷 #{snapshot_id})."
+        ) from exc
+    header = [str(key) for (key,) in await conn.execute(text(_HEADER), {"id": snapshot_id})]
+    if not header:
+        return pd.DataFrame(columns=list(FRAME_COLUMNS))
+    try:
+        plan = column_plan(header, kind)
+    except KindFormatError as exc:
+        raise NormalizeError(f"스냅샷 #{snapshot_id}: {exc}") from exc
+    columns = FRAME_COLUMNS[2:]
     selects = ", ".join(
-        f"coalesce(payload->>:c{number}, '')" for number in range(len(SOURCE_COLUMNS))
+        f"coalesce(payload->>:c{number}, '')" if plan.get(column) else "''"
+        for number, column in enumerate(columns)
     )
+    params: dict[str, Any] = {"id": snapshot_id}
+    params |= {f"c{n}": plan[column] for n, column in enumerate(columns) if plan.get(column)}
     rows = await conn.execute(
         text(
             f"SELECT snapshot_id, license_type, {selects} FROM license_raw "
-            "WHERE snapshot_id = ANY(:ids)"
+            "WHERE snapshot_id = :id ORDER BY id"
         ),
-        {"ids": snapshot_ids} | {f"c{n}": column for n, column in enumerate(SOURCE_COLUMNS)},
+        params,
     )
-    return pd.DataFrame(rows.all(), columns=[SNAPSHOT_ID, LICENSE_TYPE, *SOURCE_COLUMNS])
+    return pd.DataFrame(rows.all(), columns=list(FRAME_COLUMNS))
+
+
+async def _read_raw(
+    conn: AsyncConnection, snapshots: list[tuple[int, str]], kinds: Registry
+) -> pd.DataFrame:
+    frames = [
+        await _read_snapshot(conn, snapshot_id, license_type, kinds)
+        for snapshot_id, license_type in snapshots
+    ]
+    return pd.concat(frames, ignore_index=True)
 
 
 async def _previous(conn: AsyncConnection, snapshot_id: int, license_type: str) -> Previous | None:
@@ -150,22 +190,22 @@ async def _write(conn: AsyncConnection, normalized: Normalized) -> None:
     )
     await conn.execute(text(_UPSERT), {"parse_version": PARSE_VERSION})
     await conn.execute(text("DELETE FROM closure_surge_day"))
-    surge = normalized.surge_days.to_dict("records")
+    # 셈 묶음마다 따로 센 급증일 (docs/10 §5) — 같은 관할·날짜가 두 묶음에 함께 있을 수 있다
+    surge = [
+        {
+            "count_group": group,
+            "jurisdiction_code": row["jurisdiction_code"],
+            "closed_on": row["closed_on"],
+            "jurisdiction_label": row["jurisdiction_label"],
+            "closure_count": row["closure_count"],
+            "median": Decimal(str(row["median"])),
+            "version": PARSE_VERSION,
+        }
+        for group, days in sorted(normalized.surge_by_group.items())
+        for row in days.to_dict("records")
+    ]
     if surge:
-        await conn.execute(
-            text(_SURGE_INSERT),
-            [
-                {
-                    "jurisdiction_code": row["jurisdiction_code"],
-                    "closed_on": row["closed_on"],
-                    "jurisdiction_label": row["jurisdiction_label"],
-                    "closure_count": row["closure_count"],
-                    "median": Decimal(str(row["median"])),
-                    "version": PARSE_VERSION,
-                }
-                for row in surge
-            ],
-        )
+        await conn.execute(text(_SURGE_INSERT), surge)
 
 
 def check_mixed(statuses: dict[str, str], unchanged: tuple[str, ...]) -> None:
@@ -193,11 +233,16 @@ def check_mixed(statuses: dict[str, str], unchanged: tuple[str, ...]) -> None:
         )
 
 
-async def run_normalize(engine: AsyncEngine, *, unchanged: tuple[str, ...] = ()) -> NormalizeResult:
+async def run_normalize(
+    engine: AsyncEngine, *, unchanged: tuple[str, ...] = (), kinds: Registry | None = None
+) -> NormalizeResult:
     """종류별 최신 스냅샷을 정규화하고 검증 결과를 스냅샷에 적는다 (한 트랜잭션).
 
     새 달·앞 달 스냅샷이 섞이면 반영하지 않고 멈춘다(`check_mixed`, `unchanged` 예외).
+    기준율 그룹이 없는 종류(표시 전용)도 함께 정규화한다 — 폐업 처리 급증일은 셈 묶음마다 센다
+    (docs/10 §5, ADR-033 개정). `kinds`: 업종 등록표(테스트용). 없으면 저장소 등록표.
     """
+    current = registry() if kinds is None else kinds
     declared = tuple(sorted(set(unchanged)))
     async with engine.begin() as conn:
         rows = list(await conn.execute(text(_LATEST)))
@@ -207,12 +252,6 @@ async def run_normalize(engine: AsyncEngine, *, unchanged: tuple[str, ...] = ())
                 "적재된 스냅샷이 없습니다. jobs.ingest_licenses를 먼저 실행하세요."
             )
         check_mixed({str(row.license_type): str(row.status) for row in rows}, declared)
-        # 폐업 처리 급증일은 전 종류를 합쳐 세므로(docs/10 §5) 그룹 밖 종류가 섞이면 식품 기록의
-        # 표시가 바뀐다. T-111에서 범위를 나누기 전까지 멈춘다 (ADR-033, T-130)
-        try:
-            ensure_stats_scope(license_type for _, license_type in snapshots)
-        except StatsScopeError as exc:
-            raise NormalizeError(str(exc)) from exc
         dongs = [
             (str(code), str(full_name), bool(abolished))
             for code, full_name, abolished in await conn.execute(
@@ -224,16 +263,18 @@ async def run_normalize(engine: AsyncEngine, *, unchanged: tuple[str, ...] = ())
                 "legal_dong이 비어 있습니다. jobs.ingest_legal_dong을 먼저 실행하세요."
             )
 
-        raw = await _read_raw(conn, [snapshot_id for snapshot_id, _ in snapshots])
-        normalized = normalize(raw, LegalDongIndex.from_rows(dongs))
+        raw = await _read_raw(conn, snapshots, current)
+        normalized = normalize(raw, LegalDongIndex.from_rows(dongs), kinds=current)
 
         validations: dict[int, dict[str, Any]] = {}
         for snapshot_id, license_type in snapshots:
+            # DV9: 그 종류의 셈 묶음에서 탐지한 급증일 수 (docs/50 §2)
+            surge = normalized.surge_count(license_type)
             validations[snapshot_id] = build_validation(
                 normalized.stats[license_type],
                 await _previous(conn, snapshot_id, license_type),
-                normalized.surge_cells,
-                normalized.surge_dates,
+                surge.cells,
+                surge.dates,
             )
         applied = all(validation["passed"] for validation in validations.values())
         if applied:

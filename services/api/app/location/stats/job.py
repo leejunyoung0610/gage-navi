@@ -1,6 +1,8 @@
 """기준율·모형 카드 계산: `license_record` → `base_rate`·`model_card` (docs/10 §7.2·§7.3).
 
 결론 유지 판정이 깨지면 두 테이블을 바꾸지 않는다. 같은 입력이면 같은 결과가 된다.
+기준율 그룹(`food3`) 종류의 기록과 스냅샷만 쓴다 — 표시 전용 종류(기준율 그룹 없음)는 계산에도
+바탕 스냅샷(`data.snapshot_ids`)에도 들어가지 않는다(docs/10 §7.0, ADR-033 개정).
 """
 
 from dataclasses import dataclass, replace
@@ -12,8 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.core.snapshot import CURRENT_SNAPSHOTS_SQL
 from app.location.history.build import METHOD_VERSION
-from app.location.history.job import HistoryBuildError, default_as_of
-from app.location.kinds import StatsScopeError, ensure_stats_scope
+from app.location.history.job import default_as_of
+from app.location.kinds import Registry, base_rate_kinds
 from app.location.stats import w0
 from app.location.stats.card import Computation, compute, compute_w0, quantize
 
@@ -42,6 +44,7 @@ SELECT r.id, r.license_type, r.pnu, r.floor, r.status, r.opened_on, r.closed_on,
        r.sigungu_code, s.record_id IS NOT NULL
 FROM license_record r
 LEFT JOIN record_suppression s ON s.record_id = r.id
+WHERE r.license_type = ANY(:kinds)
 """
 _W0_COLUMNS = (
     "id",
@@ -142,11 +145,16 @@ async def _save(conn: AsyncConnection, computation: Computation) -> None:
 
 
 async def compute_base_rates(
-    engine: AsyncEngine, method_version: str = METHOD_VERSION, as_of: date | None = None
+    engine: AsyncEngine,
+    method_version: str = METHOD_VERSION,
+    as_of: date | None = None,
+    *,
+    kinds: Registry | None = None,
 ) -> BaseRateResult:
     """기준율과 모형 카드를 계산하고, 판정이 유지되면 저장한다.
 
     `as_of`를 주지 않으면 스냅샷의 데이터 기준일을 쓴다. `w0`는 기준일이 고정이다(docs/10 §7.4).
+    `kinds`: 업종 등록표(테스트용). 없으면 저장소 등록표.
     """
     if method_version not in METHOD_VERSIONS:
         raise ValueError(f"method_version은 {METHOD_VERSIONS} 중 하나여야 합니다: {method_version}")
@@ -158,17 +166,20 @@ async def compute_base_rates(
         else:
             if as_of is None:
                 as_of = await default_as_of(conn)
+            stats_kinds = list(base_rate_kinds(kinds))
             records = pd.DataFrame(
-                (await conn.execute(text(_RECORDS))).all(), columns=list(_COLUMNS)
+                (await conn.execute(text(_RECORDS), {"kinds": stats_kinds})).all(),
+                columns=list(_COLUMNS),
             )
-            try:
-                ensure_stats_scope(str(kind) for kind in records["license_type"].unique())
-            except StatsScopeError as exc:
-                raise HistoryBuildError(str(exc)) from exc
             labels = {str(code): str(name) for code, name, _ in await conn.execute(text(_SIGUNGU))}
             regions = [str(code) for (code,) in await conn.execute(text(REGIONS_SQL))]
             computation = compute(records, as_of, labels, regions)
-            ids = sorted(int(r.id) for r in await conn.execute(text(CURRENT_SNAPSHOTS_SQL)))
+            # 계산 바탕 = 기준율 그룹 종류의 현재 스냅샷 (docs/10 §7.3)
+            ids = sorted(
+                int(r.id)
+                for r in await conn.execute(text(CURRENT_SNAPSHOTS_SQL))
+                if str(r.license_type) in stats_kinds
+            )
             card = computation.card
             computation = replace(
                 computation,

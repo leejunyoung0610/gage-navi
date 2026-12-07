@@ -22,6 +22,7 @@ from app.core.errors import ApiError, ErrorCode, ErrorResponse
 from app.core.ratelimit import limit_lookup
 from app.core.request_id import current_request_id
 from app.location.history.build import METHOD_VERSION, SINCE
+from app.location.kinds import base_rate_kinds
 from app.location.places.queries import PlaceReader
 from app.location.stats.base_rate import CONVENIENCE_STORE, MIN_DISPLAY_N
 from app.location.stats.biz_category import BizClosureRate, BizSurvival
@@ -47,7 +48,9 @@ ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
     503: {"model": ErrorResponse},
 }
 
-# 이력에 보이는 기록 `H` (docs/10 §7.5), 업태 빈 기록 제외
+# 이력에 보이는 기록 `H` (docs/10 §7.5) 중 기준율 그룹 기록, 업태 빈 기록 제외.
+# 업종 칩마다 기준율 코호트의 폐업률이 붙으므로 표시 전용 종류의 업태는 넣지 않는다
+# (docs/10 §7.0·§7.6)
 _COUNTS = """
 SELECT r.biz_category, left(r.pnu, 5) AS code,
   count(*),
@@ -55,6 +58,7 @@ SELECT r.biz_category, left(r.pnu, 5) AS code,
   count(*) FILTER (WHERE r.opened_on >= :recent_from)
 FROM license_record r
 WHERE r.pnu IS NOT NULL AND NOT r.no_fixed_place AND r.biz_category IS NOT NULL
+  AND r.license_type = ANY(:kinds)
   AND NOT EXISTS (SELECT 1 FROM record_suppression x WHERE x.record_id = r.id)
 GROUP BY r.biz_category, code
 """
@@ -154,7 +158,8 @@ async def _read() -> Snapshot:
             as_of = await PlaceReader(conn).as_of()
             counts: list[tuple[str, str, int, int, int]] = []
             if as_of is not None:
-                rows = await conn.execute(text(_COUNTS), {"recent_from": recent_from(as_of)})
+                params = {"recent_from": recent_from(as_of), "kinds": list(base_rate_kinds())}
+                rows = await conn.execute(text(_COUNTS), params)
                 counts = [(str(r[0]), str(r[1]), int(r[2]), int(r[3]), int(r[4])) for r in rows]
     return Snapshot(
         card=None if card is None else (str(card[0]), card[1]),

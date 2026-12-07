@@ -165,3 +165,29 @@ def detect_stale(records: pd.DataFrame) -> StaleResult:
         ho_records_shared_excluded=shared_excluded,
         shared_hos=sum(count >= SHARED_HO_MIN_OPEN for count in open_counts.values()),
     )
+
+
+def detect_stale_in_groups(records: pd.DataFrame, groups: "pd.Series[str]") -> StaleResult:
+    """셈 묶음(docs/10 §5·§6, T-111)마다 `detect_stale`을 따로 돌려 합친다.
+
+    A와 B는 같은 셈 묶음이어야 하고, 공유 공간 규칙의 영업 중 기록 수도 묶음 안에서 센다.
+    식품 3종(기준율 그룹)의 표시가 표시 전용 종류 때문에 바뀌지 않게 하려는 것이다 — 두 표시는
+    기준율 민감도 분석의 입력이다(docs/10 §7.0). `groups`는 `records`와 같은 순서·길이.
+    """
+    names = sorted(set(groups))
+    if len(names) <= 1:
+        return detect_stale(records)
+    results = [detect_stale(records[(groups == name).to_numpy()]) for name in names]
+    return StaleResult(
+        flags=pd.concat([result.flags for result in results], ignore_index=True),
+        candidates=sum(result.candidates for result in results),
+        later_pairs=sum(result.later_pairs for result in results),
+        ho_pairs=sum(result.ho_pairs for result in results),
+        area_pairs=sum(result.area_pairs for result in results),
+        ho_pairs_same_name=sum(result.ho_pairs_same_name for result in results),
+        area_pairs_same_name=sum(result.area_pairs_same_name for result in results),
+        ho_records_before=sum(result.ho_records_before for result in results),
+        area_records_before=sum(result.area_records_before for result in results),
+        ho_records_shared_excluded=sum(result.ho_records_shared_excluded for result in results),
+        shared_hos=sum(result.shared_hos for result in results),
+    )

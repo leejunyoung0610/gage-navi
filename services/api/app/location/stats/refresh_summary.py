@@ -12,7 +12,7 @@ from typing import Any
 ROWS: tuple[tuple[str, str], ...] = (
     ("as_of", "데이터 기준일"),
     ("snapshot_ids", "현재 스냅샷(종류별 id)"),
-    ("raw_rows", "원본 행 수(세 파일 합)"),
+    ("raw_rows", "원본 행 수(현재 스냅샷 파일 합)"),
     ("license_records", "`license_record` 행 수"),
     ("visible_records", "이력에 보이는 기록 `H`"),
     ("open_now", "`H` 중 영업 중"),

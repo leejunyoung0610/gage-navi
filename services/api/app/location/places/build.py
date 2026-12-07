@@ -10,12 +10,16 @@ from decimal import Decimal
 from typing import Literal
 
 from app.location.history.build import LARGE_FROM, SMALL_FROM
+from app.location.normalize.records import OTHER_STATUS_LABELS
 from app.location.stats.base_rate import MIN_DISPLAY_N
 
 SEOUL_SCOPE = "11"
 SEOUL_LABEL = "서울"
 BASELINE_BUCKET = "0"
 TOP_BUCKET = 4  # `4+`
+# 끝 날짜가 없으면 기준일까지로 보는 상태 (docs/10 §7.1). 폐업·등록취소·전출은 끝을 모르면 모른다
+ONGOING_STATUSES = frozenset({"open", "suspended"})
+OTHER = "other"
 
 FloorScale = Literal["single", "small", "large"]
 HiddenReason = Literal["not_confirmed_for_floor_scale", "insufficient_sample"]
@@ -38,6 +42,7 @@ class Record:
     floor: str | None
     surge_label: str | None  # 급증일의 관할 이름 (`closure_surge_day.jurisdiction_label`)
     surge_count: int | None  # 급증일의 관할 폐업 건수. 급증일 기록이 아니면 None
+    status_raw: str = ""  # 원문 영업상태명 (`status_label`을 만드는 데만 쓰고 응답에 넣지 않는다)
 
 
 @dataclass(frozen=True)
@@ -65,13 +70,21 @@ class RateChoice:
 
 
 def tenure_days(record: Record, as_of: date) -> int | None:
-    """(`closed_on` 또는 기준일) − `opened_on`. 개업일이 없거나 폐업인데 폐업일이 없으면 None."""
+    """(`closed_on` 또는 기준일) − `opened_on`. 개업일이 없거나, 영업 중·휴업이 아닌데(폐업,
+    등록취소·전출) 끝 날짜가 없으면 None (docs/10 §7.1, ADR-003)."""
     if record.opened_on is None:
         return None
-    if record.status == "closed":
+    if record.status not in ONGOING_STATUSES:
         return None if record.closed_on is None else (record.closed_on - record.opened_on).days
     end = record.closed_on if record.closed_on is not None else as_of
     return (end - record.opened_on).days
+
+
+def status_label(record: Record) -> str | None:
+    """`other` 기록의 화면 이름 "등록취소"·"전출"(docs/03 D1.1, docs/30 §2). 그 밖은 None."""
+    if record.status != OTHER:
+        return None
+    return OTHER_STATUS_LABELS.get(record.status_raw)
 
 
 def bucket_of(prior_closures: int) -> str:

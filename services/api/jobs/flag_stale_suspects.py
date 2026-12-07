@@ -5,6 +5,7 @@
 `license_record`를 읽어 `stale_suspect`(같은 호)·`stale_area_match`(같은 면적 ±1%)를 전체 기록에
 다시 쓰고, 근거별 건수와 같은 가게로 보아 뺀 건수를 리포트로 남긴다. 정규화
 (`jobs.normalize_licenses`) 뒤에 실행한다. 같은 데이터로 다시 실행하면 같은 결과가 된다.
+쌍은 셈 묶음(기준율 그룹, 그룹 없는 종류는 한 묶음) 안에서만 본다(docs/10 §6, T-111).
 """
 
 import argparse
@@ -21,14 +22,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.db import get_engine
 from app.location.ingest.license_file import SOURCE_TZ
-from app.location.kinds import registry
+from app.location.kinds import Registry, registry
 from app.location.normalize.stale import (
     HO_OPEN_COUNT,
     SAME_AREA,
     SAME_HO,
     SHARED_HO_MIN_OPEN,
     StaleResult,
-    detect_stale,
+    detect_stale_in_groups,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -221,8 +222,12 @@ def render_report(summary: Summary, measured_on: date) -> str:
     return "\n".join(lines) + "\n"
 
 
-async def flag(engine: AsyncEngine) -> Summary:
-    """표시를 다시 계산해 `license_record`에 쓴다 (한 트랜잭션)."""
+async def flag(engine: AsyncEngine, *, kinds: Registry | None = None) -> Summary:
+    """표시를 다시 계산해 `license_record`에 쓴다 (한 트랜잭션).
+
+    `kinds`: 업종 등록표(테스트용). 없으면 저장소 등록표 — 셈 묶음을 정한다.
+    """
+    current = registry() if kinds is None else kinds
     async with engine.begin() as conn:
         rows = (await conn.execute(text(_RECORDS))).all()
         records = pd.DataFrame(
@@ -240,7 +245,10 @@ async def flag(engine: AsyncEngine) -> Summary:
                 "no_fixed_place",
             ],
         )
-        result = detect_stale(records)
+        groups = records["license_type"].map(
+            current.count_groups(str(code) for code in records["license_type"].unique())
+        )
+        result = detect_stale_in_groups(records, groups)
         await conn.execute(text(_STAGING))
         raw_conn = await conn.get_raw_connection()
         await raw_conn.driver_connection.copy_records_to_table(  # type: ignore[union-attr]

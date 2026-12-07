@@ -1,6 +1,8 @@
 """층 이력 빌드: `license_record` → `parcel`·`floor_summary`·`record_prior` (docs/10 §7.1·§7.2).
 
 세 테이블을 한 트랜잭션에서 전부 다시 만든다. 같은 입력이면 같은 결과가 된다.
+화면 이력은 모든 종류, 통계 값(`record_prior`, `floor_summary.max_concurrent`)은 기준율 그룹
+(`food3`) 기록만이다 — 종류는 등록표 `base_rate_group`으로 고른다(docs/10 §7.0, ADR-033 개정).
 정정 요청으로 기록을 숨기면 `rebuild_parcel`이 같은 빌드 함수로 그 필지의 `parcel`·
 `floor_summary`만 다시 만든다(docs/10 §7.1).
 """
@@ -23,7 +25,7 @@ from app.location.history.build import (
     build_record_prior,
     visible,
 )
-from app.location.kinds import StatsScopeError, ensure_stats_scope
+from app.location.kinds import Registry, base_rate_kinds
 
 
 class HistoryBuildError(RuntimeError):
@@ -43,6 +45,7 @@ class HistoryResult:
 
 _COLUMNS = (
     "id",
+    "license_type",
     "pnu",
     "floor",
     "status",
@@ -55,15 +58,13 @@ _COLUMNS = (
     "geom_ewkt",
 )
 _RECORDS = """
-SELECT r.id, r.pnu, r.floor, r.status, r.opened_on, r.closed_on, r.bulk_closure,
+SELECT r.id, r.license_type, r.pnu, r.floor, r.status, r.opened_on, r.closed_on, r.bulk_closure,
        r.no_fixed_place, s.record_id IS NOT NULL, r.road_addr, ST_AsEWKT(r.geom)
 FROM license_record r
 LEFT JOIN record_suppression s ON s.record_id = r.id
 WHERE r.pnu IS NOT NULL
 """
 _RECORDS_OF_PARCEL = _RECORDS + "  AND r.pnu = :pnu\n"
-# 기록에 있는 인허가 종류 (기준율 그룹 밖 종류가 섞였는지 확인 — ADR-033, T-130)
-_KINDS = "SELECT DISTINCT license_type FROM license_record"
 # 전체 빌드와 필지 재계산이 동시에 같은 행을 지우고 쓰지 않게 한다 (트랜잭션 끝에 풀린다)
 _LOCK = "SELECT pg_advisory_xact_lock(hashtext('build_history'))"
 # 현재 스냅샷의 기준일 (docs/10 §7.1) — app/core/snapshot.py
@@ -102,11 +103,11 @@ async def _copy(conn: AsyncConnection, table: str, frame: pd.DataFrame) -> None:
 
 
 def _frames(
-    records: pd.DataFrame, dong_names: dict[str, str], as_of: date
+    records: pd.DataFrame, dong_names: dict[str, str], as_of: date, stats_kinds: tuple[str, ...]
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """`parcel`·`floor_summary` 행. 전체 빌드와 필지 재계산이 같이 쓴다."""
     parcels = build_parcels(records, dong_names)
-    floors = build_floor_summary(records, as_of)
+    floors = build_floor_summary(records, as_of, stats_kinds)
     floors = floors.astype(object).where(floors.notna(), None)
     return parcels, floors
 
@@ -118,14 +119,16 @@ async def _insert(conn: AsyncConnection, parcels: pd.DataFrame, floors: pd.DataF
     await _copy(conn, "floor_summary", floors)
 
 
-async def build_history(engine: AsyncEngine, as_of: date | None = None) -> HistoryResult:
-    """세 테이블을 다시 만든다. `as_of`를 주지 않으면 스냅샷의 데이터 기준일을 쓴다."""
+async def build_history(
+    engine: AsyncEngine, as_of: date | None = None, *, kinds: Registry | None = None
+) -> HistoryResult:
+    """세 테이블을 다시 만든다. `as_of`를 주지 않으면 스냅샷의 데이터 기준일을 쓴다.
+
+    `kinds`: 업종 등록표(테스트용). 없으면 저장소 등록표.
+    """
+    stats_kinds = base_rate_kinds(kinds)
     async with engine.begin() as conn:
         await conn.execute(text(_LOCK))
-        try:
-            ensure_stats_scope(str(kind) for (kind,) in await conn.execute(text(_KINDS)))
-        except StatsScopeError as exc:
-            raise HistoryBuildError(str(exc)) from exc
         if as_of is None:
             as_of = await default_as_of(conn)
         records = pd.DataFrame((await conn.execute(text(_RECORDS))).all(), columns=list(_COLUMNS))
@@ -136,8 +139,8 @@ async def build_history(engine: AsyncEngine, as_of: date | None = None) -> Histo
             )
         }
 
-        parcels, floors = _frames(records, dong_names, as_of)
-        priors = build_record_prior(records, as_of)
+        parcels, floors = _frames(records, dong_names, as_of, stats_kinds)
+        priors = build_record_prior(records, as_of, stats_kinds)
         priors["method_version"] = METHOD_VERSION
 
         for table in ("floor_summary", "parcel", "record_prior"):
@@ -176,5 +179,5 @@ async def rebuild_parcel(conn: AsyncConnection, pnu: str) -> None:
             {"code": pnu[:10]},
         )
     }
-    parcels, floors = _frames(records, dong_names, as_of)
+    parcels, floors = _frames(records, dong_names, as_of, base_rate_kinds())
     await _insert(conn, parcels, floors)
