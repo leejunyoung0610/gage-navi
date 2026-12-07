@@ -27,6 +27,7 @@
 - **데이터 기준일**은 파일 안 `데이터갱신시점`의 최댓값이다(적재 시 `data_snapshot.source_updated_max`). 포털 페이지의 "수정일"은 메타데이터 날짜이므로 데이터 기준일로 쓰지 않는다
 - **가정**: `데이터갱신시점`에는 시간대 표기가 없다. 한국 시간(Asia/Seoul)으로 읽는다. 원천의 시간대를 확인한 것은 아니다
 - 세 파일은 컬럼 구성이 같다(39개). 일반음식점과 휴게음식점·제과점영업은 데이터 기준일이 4일 다르다
+- 자리표시 날짜 `1900-01-01`(T-131에서 "날짜 모름"으로 읽기로 한 값)은 식품 3종 파일에 없다 — `raw/2026-10-08`·`raw/2026-10-12`·`raw/2026-12-03`의 세 파일 모두 문자열 `1900-01-01` 0건(2026-12-07, 사용자 Mac의 원본에서 `grep -c`). 그래서 이 규칙으로 식품 3종 값은 바뀌지 않는다
 - 적재: `python -m jobs.ingest_licenses --mode full --type {general_restaurant|rest_restaurant|bakery} --file PATH`. 파일의 모든 행을 `license_raw`에 넣고, 주소가 서울 밖인 행은 빼지 않고 수만 기록한다(`data_snapshot.validation.ingest.non_seoul_address_rows`). 세 파일 합계 약 18초(로컬, 2026-10-12)
 - 정규화: 세 파일을 적재한 뒤 `python -m jobs.normalize_licenses`. 서울 밖 주소 행은 여기서 빠진다(`validation.normalize.non_seoul_excluded`). 2026-10 세 파일: `license_record` 704,116건, 약 37초(로컬, 2026-10-13), DV 실패·경고 0
 - 2026-10 세 파일 모두 주소에 줄바꿈이 들어간 행은 0건. CSV 형식상 따옴표 안 줄바꿈은 가능하므로 `csv` 모듈 파싱과 픽스처 테스트는 유지한다
