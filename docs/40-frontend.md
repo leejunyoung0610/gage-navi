@@ -279,6 +279,12 @@
     - 적용 범위: **서비스 이름·설명 문구(`SITE_TAGLINE`)·manifest(`name`·`short_name`·`description`)·홈 제목(`HOME_TITLE`)에서만** 쓰지 않는다. 보류 모듈(정책자금·폐업 지원·공고, ADR-030)을 지금 하는 일처럼 약속하지 않기 위한 목록이다
     - 화면 본문의 통계 용어(예: "3년 내 폐업률", "폐업 처리 몰린 날")와 방법론·약관·개인정보 문구는 이 목록의 대상이 **아니다**
     - 검사: `apps/web/tests/unit/site-name.test.tsx`가 이 줄을 그대로 읽는다(목록을 테스트에 따로 베끼지 않는다). T-037 `scripts/check_copy.py`도 이 범위대로만 적용한다
+  - **검사 범위**(`scripts/check_copy.py`, T-037 — `make check`·CI `web-check`): 위 두 줄의 목록을 그대로 읽어(스크립트에 베끼지 않는다) **사용자에게 보이는 문자열**에서 찾는다. 하나라도 있으면 실패
+    - 대상 파일: `apps/web`의 `app/`·`components/`·`lib/` 아래 `.ts`·`.tsx`(manifest `app/manifest.ts` 포함)와 공유 미리보기 이미지 글자를 만드는 `apps/web/scripts/make-og.mjs`(§12). 설명 템플릿 `services/api/app/rules/engine/explain_ko.py`(docs/20 §9)는 파일이 생기면 검사한다(지금은 없다 — T-047 보류)
+    - 보는 것: JSX 텍스트, 문자열 리터럴, 템플릿 리터럴의 글자 부분(`${…}` 밖), JSX 속성 값. 공백·줄바꿈은 한 칸으로 줄여 본다(화면에 그렇게 보인다). Python 템플릿은 docstring을 뺀 문자열 상수
+    - 빼는 것: 주석, 시험 파일(`*.test.*`·`*.spec.*`), 생성 파일 `lib/api/types.ts`, import·export 경로, 코드 이름(변수·함수·속성 이름은 문자열이 아니다), CSS·SVG 도형 값을 받는 JSX 속성(`className`·`style`, `offset`·`width`·`height`·`x`·`y`·`d` 같은 SVG 속성 — `polygon(0 0, 100% 50%, 0 100%)` 같은 값). CSS 값을 이 속성 밖 변수에 담으면 문자열로 보고 검사한다
+    - 실행 때 값을 끼워 만드는 부분(`${rate}%`의 `rate`)은 보지 않는다 — 숫자·비율 문구는 `lib/format.ts`가 만든다
+    - 보류 모듈 말은 위 적용 범위의 값 — 서비스 이름(`SITE_NAME`)·`SITE_TAGLINE`·`HOME_TITLE`(`lib/share.ts`)과 manifest `name`·`short_name`·`description`(`app/manifest.ts`) — 을 코드의 상수·템플릿을 이어 붙여 만든 글자에만 적용한다. 이 값을 찾지 못하거나 이어 붙이지 못하면(이름을 바꾸는 등) 검사가 실패한다
 - 검증하지 못한 해석을 사실처럼 쓰지 않는다: "행정 일괄 정리" 대신 "폐업 처리 몰린 날"(ADR-020), "폐업 신고가 늦어진 것으로 보여요" 대신 "같은 호수로 나중에 다른 가게가 영업 신고를 했어요. … 늦어졌을 수 있어요"(ADR-023)
 - 상호는 데이터 그대로 표시하되 평가 문장 안에 상호를 넣지 않는다
 

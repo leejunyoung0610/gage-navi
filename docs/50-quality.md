@@ -13,6 +13,8 @@
 | 뮤테이션 | CI 주 1회 | mutmut | `rules/engine` 점수 ≥ 80% |
 | 프론트 단위 | `apps/web` | Vitest | `lib/format`, `profile-store` 마이그레이션 |
 | E2E | `apps/web/tests/e2e` | Playwright (모바일 뷰포트 390×844) | §7 게이트 시나리오 |
+| E2E(실제 스택) | `apps/web/tests/e2e-full` | Playwright + docker compose(db+api+web), 가상 예시 시드 `services/api/tests/e2e_full_seed.py` | 정정 요청 → 관리자 숨김 → on-demand 재생성 → 화면 반영 (§7 Gate 1, §8 `e2e-full`, T-037) |
+| 금지 표현 | `scripts/check_copy.py` (시험 `services/api/tests/unit/test_check_copy.py`) | Python 표준 라이브러리 | docs/40 §6 "검사 범위" — 화면 문자열에 금지 표현 0건 (T-037) |
 
 **실제 데이터 정답 라벨의 출처** (파서 결과를 보지 않고 쓴 기대값):
 
@@ -282,9 +284,9 @@ ADR-033 P1을 계속할지 정하는 기준이다. 아래 정의·분모·판정
 |---|---|---|
 | `api-check` | PR · main push | `make check-api` — ruff(check·format --check), mypy, import-linter(모듈 경계·LLM import 제한), pytest(unit·property·scenario·golden) |
 | `api-integration` | PR | docker postgres로 마이그레이션 + 통합 테스트 |
-| `web-check` | PR · main push | `make check-web` — eslint, tsc, prettier --check, vitest (T-004), `gen:api` 차이 검사(`make check-api-types` — 다시 만든 `lib/api/types.ts`가 커밋된 파일과 다르면 실패, T-031). `check_copy`는 T-037에서 추가 |
+| `web-check` | PR · main push | `make check-web` — eslint, tsc, prettier --check, vitest (T-004), `gen:api` 차이 검사(`make check-api-types` — 다시 만든 `lib/api/types.ts`가 커밋된 파일과 다르면 실패, T-031), 금지 표현 검사(`make check-copy` — `scripts/check_copy.py`, 범위는 docs/40 §6 "검사 범위", T-037) |
 | `e2e` | PR · main push | `make e2e` — 프로덕션 빌드 + Playwright 전체, 가상 API(`tests/e2e/mock-api.mjs`). 실패하면 머지할 수 없도록 main 필수 검사로 둔다(T-106, 2026-10-19 사용자 결정 — 처음 설계는 라벨 붙은 PR만) |
-| `e2e-full` | main · 게이트 판정 시 | docker compose(db+api+web) 실제 스택 Playwright — 정정 요청·재생성 흐름 |
+| `e2e-full` | main · 게이트 판정 시 | docker compose(db+api+web) 실제 스택 Playwright — 정정 요청·재생성 흐름. main push와 수동 실행(`workflow_dispatch` — 게이트 판정 때 Actions에서 누른다)에서만 돈다. PR에서는 돌지 않아 필수 검사가 아니다(T-037). 순서: 작업마다 새로 만든 시험용 값으로 `.env`(DB 비밀번호·재생성 비밀·SSR 비밀) → db → 마이그레이션 → 가상 예시 시드와 시험용 관리자 계정(`services/api/tests/e2e_full_seed.py`, 기록이 시드뿐인 DB에서만 돈다) → api·web 빌드·기동 → `make e2e-full`(`apps/web/tests/e2e-full`, 프로덕션 빌드의 ISR 캐시 적중을 본 뒤 숨김 → 재생성 → 화면 반영). 로컬은 스택 주소를 `E2E_FULL_WEB_URL`·`E2E_FULL_API_URL`로 줄 수 있다 |
 | `mutation` | 주 1회 | mutmut `rules/engine` |
 | `gitleaks` | PR · push | 전체 커밋 기록의 비밀 값 검사(`.github/workflows/secrets.yml`, 버전·체크섬 고정, 찾은 값은 가림). 걸리면 실패 (ADR-029) |
 | `security` | 주 1회(월요일) · 수동 | pip-audit, pnpm audit — `make audit`, `.github/workflows/security.yml`(T-082). 무시 목록 없음. 나오면 고친 버전으로 올리고, 올릴 수 없으면 무시하기 전에 사용자에게 보인다 |
