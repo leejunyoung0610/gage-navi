@@ -6,7 +6,17 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { Button, Chip, Container, Section, StatBlock } from "@/components/ui";
+import {
+  Button,
+  Chip,
+  Container,
+  PANEL,
+  PAGE_MAIN,
+  Panel,
+  Section,
+  StatBlock,
+  TYPE,
+} from "@/components/ui";
 import { FOCUS_RING } from "@/components/ui/focus";
 
 afterEach(cleanup);
@@ -35,6 +45,49 @@ describe("Section", () => {
     const region = screen.getByRole("region", { name: "동네" });
     expect(region.contains(screen.getByText("내용"))).toBe(true);
     expect(screen.getByRole("heading", { level: 3, name: "동네" })).toBeTruthy();
+  });
+});
+
+describe("Panel (T-141 면)", () => {
+  it("제목이 있으면 그 제목으로 이름 붙은 region, 면 제목 글자 역할", () => {
+    render(
+      <Panel title="알아 둘 점" description="한 줄 설명">
+        <p>내용</p>
+      </Panel>,
+    );
+    const region = screen.getByRole("region", { name: "알아 둘 점" });
+    expect(region.contains(screen.getByText("내용"))).toBe(true);
+    for (const cls of PANEL.split(" ")) expect(region.className).toContain(cls);
+    const heading = screen.getByRole("heading", { level: 2, name: "알아 둘 점" });
+    expect(heading.className).toBe(TYPE.sectionTitle);
+    expect(screen.getByText("한 줄 설명").className).toContain("text-muted");
+  });
+
+  it("제목 없이 label로 region 이름", () => {
+    render(
+      <Panel label="요약">
+        <p>숫자</p>
+      </Panel>,
+    );
+    expect(screen.getByRole("region", { name: "요약" })).toBeTruthy();
+    expect(screen.queryByRole("heading")).toBeNull();
+  });
+
+  it("면은 그림자를 쓰지 않고, 좁은 화면은 화면 폭(둥근 모서리는 640px부터), 본문은 좌우 여백 없이", () => {
+    expect(PANEL).not.toMatch(/\bshadow/);
+    expect(PANEL).toMatch(/\bsm:rounded-2xl\b/);
+    expect(PANEL).not.toMatch(/(^| )rounded/);
+    expect(PAGE_MAIN).toMatch(/\bsm:px-4\b/);
+    expect(PAGE_MAIN).not.toMatch(/(^| )px-/);
+  });
+});
+
+describe("TYPE (T-141 글자 역할)", () => {
+  it("면 제목은 본문(17px)보다 크고 굵다 — 제목이 본문 크기이던 것을 막는다", () => {
+    expect(TYPE.sectionTitle).toMatch(/\btext-xl\b/);
+    expect(TYPE.sectionTitle).toMatch(/\bfont-bold\b/);
+    expect(TYPE.pageTitle).toMatch(/\btext-2xl\b/);
+    expect(TYPE.stat).toMatch(/\btabular-nums\b/);
   });
 });
 

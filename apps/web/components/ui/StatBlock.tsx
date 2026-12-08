@@ -31,7 +31,7 @@ export function StatBlock({
   return (
     <div role="group" aria-labelledby={id}>
       {shown ? (
-        <p className="font-bold">
+        <p className="font-bold tabular-nums">
           <span data-part="number" className="text-3xl">
             {shown.number}
           </span>
@@ -44,7 +44,7 @@ export function StatBlock({
           {missingText}
         </p>
       )}
-      <p id={id} className="text-muted text-sm">
+      <p id={id} className="text-muted mt-0.5 text-sm">
         {description}
       </p>
     </div>
