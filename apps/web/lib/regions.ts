@@ -93,8 +93,9 @@ export function placeTiles(
 
 /** 색 구간 글자와 칸 색 (docs/10 §7.5 범례, docs/40 §4.1 — map-1/2/3 = 낮음/비슷함/높음) */
 export const BAND_TEXT: Record<Band, { label: string; short: string; tile: string }> = {
-  lower: { label: "서울보다 낮음", short: "낮음", tile: "bg-map-1 text-raised border-map-1" },
-  similar: { label: "서울과 비슷함", short: "비슷함", tile: "bg-map-2 text-raised border-map-2" },
+  // (T-141) 낮음 → 높음으로 진해진다. 밝은 두 칸은 ink 글자, 진한 칸은 흰 글자(대비는 lib/tokens.ts 목록)
+  lower: { label: "서울보다 낮음", short: "낮음", tile: "bg-map-1 text-ink border-map-1" },
+  similar: { label: "서울과 비슷함", short: "비슷함", tile: "bg-map-2 text-ink border-map-2" },
   higher: { label: "서울보다 높음", short: "높음", tile: "bg-map-3 text-raised border-map-3" },
 };
 export const BANDS: readonly Band[] = ["lower", "similar", "higher"];

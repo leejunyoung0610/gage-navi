@@ -48,13 +48,16 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const model: HomeModel = { state, regions, area, card, biz };
 
   return (
-    <main className="lg:max-w-wide lg:mx-auto lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:gap-x-10 lg:gap-y-4 lg:px-4 lg:py-6">
-      <div className="px-4 pt-3 lg:col-span-2 lg:px-0 lg:pt-0">
-        <h1 className="lg:text-headline text-xl leading-snug font-bold tracking-tight">
-          계약하기 전에, <span className="text-brand">그 자리를 거쳐 간 가게들</span>을 보세요
+    // (T-141) 좁은 화면: 흰 머리(제목·검색) 아래 지도 면. 넓은 화면: 머리 면 하나 + 왼쪽 지도 면 · 오른쪽 상세 면
+    <main className="lg:max-w-wide lg:mx-auto lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:items-start lg:gap-4 lg:px-4 lg:py-6">
+      {/* 좁은 화면은 지도가 주인공이라(docs/40 §4.1) 머리·지도 제목을 작게, 면 사이 간격 없이 선으로만 나눈다 */}
+      <div className="bg-raised px-5 pt-3 pb-4 lg:col-span-2 lg:rounded-2xl lg:border lg:border-line lg:px-8 lg:pt-7 lg:pb-8">
+        {/* 제목 한 부분만 색을 바꾸던 것을 뺐다(T-141) — 강조할 정보가 아니라 문장이다 */}
+        <h1 className="lg:text-headline text-xl font-bold">
+          계약하기 전에, 그 자리를 거쳐 간 가게들을 보세요
         </h1>
         <p className="text-muted mt-2 hidden lg:block">{HOME_DESCRIPTION}</p>
-        <div id="address-search" className="lg:max-w-page relative mt-3 scroll-mt-4">
+        <div id="address-search" className="lg:max-w-page relative mt-4 scroll-mt-4">
           <HomeAddressSearch />
           {/* 단축키 안내 글자 자리 — 조각이 붙는 환경에서만 채운다(겹쳐 놓아 화면이 밀리지 않는다, T-125) */}
           <span
@@ -65,9 +68,12 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         </div>
       </div>
 
-      <section aria-labelledby="map-title" className="space-y-3 px-4 py-3 lg:px-0 lg:py-0">
+      <section
+        aria-labelledby="map-title"
+        className="bg-raised border-line space-y-3 border-t px-5 pt-2 pb-4 lg:space-y-4 lg:rounded-2xl lg:border lg:px-7 lg:py-7"
+      >
         <div className="flex flex-wrap items-center justify-between gap-x-3">
-          <h2 id="map-title" className="font-bold">
+          <h2 id="map-title" className="font-bold lg:text-2xl">
             서울 구별 3년 내 폐업률
           </h2>
           <nav aria-label="지도·표 전환">

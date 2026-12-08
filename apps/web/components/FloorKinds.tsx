@@ -22,7 +22,7 @@ export function FloorKinds({
   const { groups, unknown } = countKinds(history, licenseKinds);
   if (groups.length === 0 && unknown === 0) return null;
   return (
-    <div className="text-sm">
+    <div className="border-line mt-5 border-t pt-4 text-sm first:mt-0 first:border-t-0 first:pt-0">
       <p id="floor-kinds-title" className="text-muted">
         {FLOOR_KINDS_TITLE}
       </p>

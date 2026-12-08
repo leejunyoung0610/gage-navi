@@ -53,14 +53,14 @@ export function RegionMap({
                 data-code={item.code}
                 data-col={column}
                 data-row={row}
-                className={`flex min-h-16 flex-col items-center justify-center rounded-md border-2 px-0.5 py-1 text-center leading-tight ${
+                className={`flex min-h-16 flex-col items-center justify-center rounded-lg border-2 px-0.5 py-1 text-center leading-tight hover:border-ink ${
                   band ? BAND_TEXT[band].tile : NO_BAND_TILE
-                } ${selected ? "outline-signal outline-3 outline-offset-1" : ""}`}
+                } ${selected ? "outline-brand ring-signal outline-3 outline-offset-2 ring-2 ring-inset" : ""}`}
               >
                 <span aria-hidden="true" className="text-xs font-semibold break-all">
                   {shortName(item.name)}
                 </span>
-                <span aria-hidden="true" className="text-xs">
+                <span aria-hidden="true" className="text-xs font-bold tabular-nums lg:text-sm">
                   {closure?.status === "insufficient_sample"
                     ? TEXT.insufficient
                     : ok && closure.rate !== null

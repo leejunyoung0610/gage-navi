@@ -1,3 +1,4 @@
+import { TYPE } from "@/components/ui";
 import { formatCount } from "@/lib/format";
 import type { PlaceRecord } from "@/lib/place";
 import { otherStatusName } from "@/lib/timeline";
@@ -69,11 +70,15 @@ export function FloorBizCounts({ records }: { records: readonly PlaceRecord[] })
   const shown = rows.slice(0, BIZ_ROWS_SHOWN);
   const rest = rows.slice(BIZ_ROWS_SHOWN);
   return (
-    <section aria-labelledby="biz-counts-title" className="space-y-2">
-      <h2 id="biz-counts-title" className="font-bold">
+    // (T-141) 층 화면 "이 층을 거쳐간 가게" 면 안의 묶음이라 h3. 목록 위 요약이라 chip 바탕으로 목록과 나눈다
+    <section
+      aria-labelledby="biz-counts-title"
+      className="bg-chip mb-2 space-y-2 rounded-xl px-4 py-3"
+    >
+      <h3 id="biz-counts-title" className={TYPE.groupTitle}>
         업태별 기록
-      </h2>
-      <ul className="space-y-1 text-sm">
+      </h3>
+      <ul className="space-y-1 text-sm tabular-nums">
         {shown.map((row) => (
           <li key={row.name}>{bizCountText(row)}</li>
         ))}
@@ -83,7 +88,7 @@ export function FloorBizCounts({ records }: { records: readonly PlaceRecord[] })
           <summary className="min-h-touch text-brand flex cursor-pointer items-center text-sm font-semibold">
             업태 {formatCount(rest.length)}개 더 보기
           </summary>
-          <ul className="space-y-1 text-sm">
+          <ul className="space-y-1 text-sm tabular-nums">
             {rest.map((row) => (
               <li key={row.name}>{bizCountText(row)}</li>
             ))}

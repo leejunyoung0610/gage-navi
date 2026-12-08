@@ -128,7 +128,7 @@ export function AddressSearch({ onSelect }: { onSelect: (item: AddressItem) => v
         value={input}
         autoComplete="off"
         placeholder="도로명이나 지번 주소"
-        className="border-line min-h-touch mt-1 w-full rounded-lg border px-3"
+        className="border-faint min-h-touch mt-1 w-full rounded-lg border px-3"
         onChange={(event) => {
           setInput(event.target.value);
           setSource("search");
@@ -138,7 +138,7 @@ export function AddressSearch({ onSelect }: { onSelect: (item: AddressItem) => v
         {geo === "available" && (
           <button
             type="button"
-            className="border-line min-h-touch rounded-lg border px-3"
+            className="border-faint min-h-touch rounded-lg border px-3"
             onClick={findMyLocation}
           >
             현재 위치로 찾기
@@ -147,7 +147,7 @@ export function AddressSearch({ onSelect }: { onSelect: (item: AddressItem) => v
         <button
           type="button"
           aria-expanded={mapOpen}
-          className="border-line min-h-touch rounded-lg border px-3"
+          className="border-faint min-h-touch rounded-lg border px-3"
           onClick={() => setMapOpen((open) => !open)}
         >
           지도에서 고르기

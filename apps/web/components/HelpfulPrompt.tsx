@@ -37,7 +37,7 @@ export function HelpfulPrompt() {
           <button
             key={answer}
             type="button"
-            className="border-line min-h-touch flex-1 rounded-lg border px-3"
+            className="border-line bg-raised hover:border-brand-hover min-h-touch flex-1 rounded-lg border px-3 font-medium"
             onClick={() => setResult(sendHelpful(answer))}
           >
             {answer === "yes" ? TEXT.yes : TEXT.no}

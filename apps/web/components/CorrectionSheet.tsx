@@ -103,7 +103,7 @@ export function CorrectionButton() {
   return (
     <button
       type="button"
-      className="border-line min-h-touch w-full rounded-lg border px-3"
+      className="border-line bg-raised text-muted hover:border-brand-hover hover:text-ink min-h-touch w-full rounded-lg border px-3 text-sm font-medium"
       onClick={() => open()}
     >
       정보가 잘못됐나요?

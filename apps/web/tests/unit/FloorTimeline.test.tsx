@@ -151,6 +151,15 @@ describe("FloorTimeline", () => {
     expect(noOpen!.textContent).not.toMatch(/개월/);
     expect(noEnd!.textContent).toContain("2011.03 – 날짜 미상");
     expect(noEnd!.textContent).toContain("일반음식점"); // 업태가 없으면 업종
+    // (T-141) 기간은 왼쪽 열(격자)이지만 읽는 순서는 상호 → 업태 → 기간 → 배지 그대로
+    const text = open!.textContent ?? "";
+    expect(text.indexOf("영업 중 가게")).toBeLessThan(text.indexOf("2024.05"));
+    expect(text.indexOf("2024.05")).toBeLessThan(text.indexOf("영업 중", text.indexOf("2024.05")));
+    const period = within(open!)
+      .getByText(/2024\.05/)
+      .closest("p")!;
+    expect(period.className).toContain("col-start-1");
+    expect(period.className).toContain("tabular-nums");
   });
 
   it("업태가 없으면 서버가 준 업종 화면 이름 — 지금 문구 그대로 (T-132)", () => {

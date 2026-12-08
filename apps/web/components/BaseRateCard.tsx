@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { PANEL, TYPE } from "@/components/ui";
 import { formatCount, formatRate, formatRateRange, formatSnapshotLabel } from "@/lib/format";
 import type { BaseRateBasis } from "@/lib/kinds";
 import type { BaseRate } from "@/lib/place";
@@ -90,19 +91,16 @@ export function BaseRateCard({
   if (basis.kind === "none") {
     // 카드 자리에 테두리만 — 위의 "이 층 기록의 업종" 글자와 섞여 읽히지 않게(제목·숫자는 없다)
     return (
-      <p
-        data-testid="base-rate-none"
-        className="border-line text-muted rounded-xl border px-4 py-3 text-sm"
-      >
+      <p data-testid="base-rate-none" className={`${PANEL} text-muted`}>
         {TEXT.noBaseRateRecords}
       </p>
     );
   }
   return (
-    <section aria-label={TEXT.title} className="border-line rounded-xl border p-4">
-      <h2 className="font-bold">{TEXT.title}</h2>
+    <section aria-label={TEXT.title} className={PANEL}>
+      <h2 className={TYPE.sectionTitle}>{TEXT.title}</h2>
       {basis.kind === "present" && (
-        <p data-testid="base-rate-basis" className="text-muted text-sm">
+        <p data-testid="base-rate-basis" className={`${TYPE.lead} mt-1`}>
           {basis.text}
         </p>
       )}
@@ -112,7 +110,7 @@ export function BaseRateCard({
 }
 
 function Body({ baseRate }: { baseRate: BaseRate | null }) {
-  if (baseRate === null) return <p className="mt-2">{TEXT.notReady}</p>;
+  if (baseRate === null) return <p className="mt-4">{TEXT.notReady}</p>;
   if (!baseRate.display || !baseRate.primary || !baseRate.baseline) {
     // 규모에서 판정이 깨졌으면 비율·신뢰구간 없이 그 사실만 (docs/40 §4.4-3)
     const message =
@@ -121,7 +119,7 @@ function Body({ baseRate }: { baseRate: BaseRate | null }) {
         : TEXT.insufficient;
     return (
       <>
-        <p className="mt-2">{message}</p>
+        <p className="mt-4">{message}</p>
         <MethodologyLink />
       </>
     );
@@ -132,7 +130,7 @@ function Body({ baseRate }: { baseRate: BaseRate | null }) {
   const baselineScope = baseline.scope_code !== primary.scope_code ? " (서울 기준)" : "";
   return (
     <>
-      <p className="mt-2 text-xl">
+      <p className="mt-4 text-xl tabular-nums">
         이 층처럼 과거 폐업이 <strong>{bucket}</strong>인 자리에 새로 연 가게는 3년 안에{" "}
         <strong className="text-2xl">{formatRate(primary.rate)}</strong>가 문을 닫았어요.
       </p>
@@ -141,13 +139,13 @@ function Body({ baseRate }: { baseRate: BaseRate | null }) {
           과거 폐업이 없던 자리는 {formatRate(baseline.rate)}였어요{baselineScope}.
         </p>
       )}
-      <div className="mt-3 space-y-2">
+      <div className="mt-5 space-y-3 tabular-nums">
         <CiBar label={`과거 폐업 ${bucket}`} rate={primary.rate} ci={primary.ci} />
         {baseRate.bucket !== "0" && (
           <CiBar label="과거 폐업 없음" rate={baseline.rate} ci={baseline.ci} />
         )}
       </div>
-      <p className="text-muted mt-3 text-sm">
+      <p className="text-muted mt-4 text-sm tabular-nums">
         {primary.scope_label} {SCALE_LABELS[baseRate.floor_scale]} {formatCount(primary.n)}곳 기준 ·
         95% 신뢰구간 {formatRateRange(primary.ci)} · {formatSnapshotLabel(baseRate.snapshot_label)}{" "}
         데이터

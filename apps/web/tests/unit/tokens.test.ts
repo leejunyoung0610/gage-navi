@@ -16,6 +16,7 @@ import {
   FONT_WEIGHTS,
   TEXT_PAIRS,
   TEXT_SIZES_PX,
+  TEXT_TRACKING_EM,
 } from "@/lib/tokens";
 
 const root = join(import.meta.dirname, "../..");
@@ -55,6 +56,16 @@ describe("globals.css @theme와 lib/tokens.ts", () => {
     expect(sizes).toEqual(TEXT_SIZES_PX);
   });
 
+  it("자간이 같다 — 본문 크기(13~17px)는 0, 20px부터 좁힌다(T-141)", () => {
+    const tracking: Record<string, number> = {};
+    for (const m of theme.matchAll(/--text-([a-z0-9]+)--letter-spacing:\s*([^;]+);/g)) {
+      const [, name = "", value = ""] = m;
+      tracking[name] = Number(value.trim().replace("em", ""));
+    }
+    expect(tracking).toEqual(TEXT_TRACKING_EM);
+    for (const size of ["xs", "sm", "base"] as const) expect(tracking[size]).toBeUndefined();
+  });
+
   it("굵기가 같다(400~700)", () => {
     expect(theme).toContain("--font-weight-*: initial;");
     const weights = Object.fromEntries(
@@ -79,16 +90,28 @@ describe("글자 색 대비 (WCAG AA 4.5:1)", () => {
     },
   );
 
-  it("지도 칸 위 흰 글씨와 진초록 위 보조 글씨가 목록에 있다", () => {
+  it("지도 칸 글씨(밝은 칸 ink, 진한 칸 흰색 — T-141)와 진초록 위 보조 글씨가 목록에 있다", () => {
     const keys = TEXT_PAIRS.map(([fg, bg]) => `${fg}/${bg}`);
     expect(keys).toEqual(
-      expect.arrayContaining([
-        "raised/map-1",
-        "raised/map-2",
-        "raised/map-3",
-        "on-brand-muted/brand",
-      ]),
+      expect.arrayContaining(["ink/map-1", "ink/map-2", "raised/map-3", "on-brand-muted/brand"]),
     );
+  });
+
+  it("지도 칸 세 색은 밝기 순서(낮음 → 높음으로 진해짐)이고 이웃 차이가 커서 색으로도 구별된다(T-141)", () => {
+    const l = (hex: string) => {
+      const lin = [1, 3, 5].map((i) => {
+        const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      }) as [number, number, number];
+      const [r, g, b] = lin;
+      const lc = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+      const mc = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+      const sc = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+      return 0.2104542553 * lc + 0.793617785 * mc - 0.0040720468 * sc; // OKLab L
+    };
+    const [a, b, c] = [l(COLORS["map-1"]), l(COLORS["map-2"]), l(COLORS["map-3"])];
+    expect(a - b).toBeGreaterThanOrEqual(0.15);
+    expect(b - c).toBeGreaterThanOrEqual(0.15);
   });
 
   it("signal은 글자 색 쌍에 없다", () => {

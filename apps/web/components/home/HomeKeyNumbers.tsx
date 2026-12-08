@@ -35,27 +35,33 @@ export function HomeKeyNumbers({
     : "기준일 전 한 달 개업·폐업(신고 기준)";
   return (
     <div>
-      <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 leading-snug">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 leading-snug lg:gap-y-4">
         <div>
-          <dt className="text-muted text-xs">3년 내 폐업률</dt>
-          <dd>
+          <dt className="text-muted text-xs lg:text-sm">3년 내 폐업률</dt>
+          <dd className="lg:mt-0.5 lg:text-xl">
             <RateText closure={area.closure_rate} seoul={seoul?.closure_rate ?? null} compact />
           </dd>
         </div>
         <div>
-          <dt className="text-muted text-xs">지금 영업 중</dt>
-          <dd className="font-bold tabular-nums">
+          <dt className="text-muted text-xs lg:text-sm">지금 영업 중</dt>
+          <dd className="font-bold tabular-nums lg:mt-0.5 lg:text-xl">
             {counts ? `${formatCount(counts.open_now)}곳` : TEXT.notYet}
           </dd>
         </div>
         <div>
-          <dt className="text-muted text-xs">{monthTitle}</dt>
-          <dd>
+          <dt className="text-muted text-xs lg:text-sm">{monthTitle}</dt>
+          <dd className="lg:mt-0.5">
             {counts ? (
               <>
-                <span className="text-sm font-bold tabular-nums">
-                  개업 {formatCount(counts.opened_in_month)}곳 · 폐업{" "}
-                  {formatCount(counts.closed_in_month)}곳
+                {/* "개업 n곳"·"폐업 n곳" 안에서 꺾이지 않게 — "·"에서만 줄을 바꾼다(T-141) */}
+                <span className="text-sm font-bold tabular-nums lg:text-base">
+                  <span className="whitespace-nowrap">
+                    개업 {formatCount(counts.opened_in_month)}곳
+                  </span>{" "}
+                  ·{" "}
+                  <span className="whitespace-nowrap">
+                    폐업 {formatCount(counts.closed_in_month)}곳
+                  </span>
                 </span>
                 {counts.closed_bulk_excluded > 0 ? (
                   <span className="text-muted block text-xs">
@@ -69,13 +75,13 @@ export function HomeKeyNumbers({
           </dd>
         </div>
         <div>
-          <dt className="text-muted text-xs">기록 수</dt>
-          <dd className="font-bold tabular-nums">
+          <dt className="text-muted text-xs lg:text-sm">기록 수</dt>
+          <dd className="font-bold tabular-nums lg:mt-0.5 lg:text-xl">
             {counts ? `${formatCount(counts.records)}건` : TEXT.notYet}
           </dd>
         </div>
       </dl>
-      <p className="text-muted mt-1 text-xs">
+      <p className="text-muted mt-1.5 text-xs lg:mt-3">
         {split && countBasis && rateBasis
           ? `3년 내 폐업률은 ${formatDate(rateBasis.as_of)} 데이터 기준, 나머지는 ${formatDate(countBasis.data_as_of)} 데이터 기준`
           : countBasis

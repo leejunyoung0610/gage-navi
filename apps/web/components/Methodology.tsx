@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { SCALE_LABELS, bucketLabel } from "@/components/BaseRateCard";
 import { RatePlot, rateAxisMax, type RateRow } from "@/components/RatePlot";
 import { SigunguOrPlot } from "@/components/SigunguOrPlot";
+import { PANEL, TYPE } from "@/components/ui";
 import {
   formatCount,
   formatDate,
@@ -47,10 +48,11 @@ const FAILURE_LABELS: Record<SearchMatch["failures"][number]["type"], string> = 
 };
 const NO_OPEN_DATE_BAND = "개업일 없음";
 
+/** 방법론 구역 하나 = 면 하나 (T-141). 면 안의 작은 제목은 h3(`TYPE.groupTitle`) */
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <section aria-labelledby={id} className="space-y-3">
-      <h2 id={id} className="text-xl font-bold">
+    <section aria-labelledby={id} className={`${PANEL} space-y-3`}>
+      <h2 id={id} className={`${TYPE.sectionTitle} mb-4`}>
         {title}
       </h2>
       {children}
@@ -134,7 +136,7 @@ export function Methodology({ data }: { data: ModelCardData }) {
   const card = data.model_card;
   const match = data.search_match;
   return (
-    <div className="space-y-10">
+    <div className="space-y-3 sm:space-y-4">
       <Sources card={card} coverage={data.coverage} statsKinds={data.base_rate_kinds} />
       <SearchAccuracy match={match} />
       <PlaceDefinition />
