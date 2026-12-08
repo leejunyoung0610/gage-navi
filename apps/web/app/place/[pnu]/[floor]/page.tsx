@@ -10,6 +10,7 @@ import { FloorKinds } from "@/components/FloorKinds";
 import { FloorTimeline } from "@/components/FloorTimeline";
 import { HelpfulPrompt } from "@/components/HelpfulPrompt";
 import { PlaceNotices } from "@/components/PlaceNotices";
+import { OUTSIDE_PANEL, PAGE_MAIN, PANEL, TYPE } from "@/components/ui";
 import { daysToMonths, formatCount, formatFloor, formatMonths } from "@/lib/format";
 import { isIndexableFloor, pageRobots } from "@/lib/indexing";
 import { baseRateBasis } from "@/lib/kinds";
@@ -55,15 +56,17 @@ export default async function FloorPage({ params }: { params: Params }) {
   if (result.kind === "invalid") notFound();
   if (result.kind === "no_history") {
     return (
-      <main className="max-w-page mx-auto px-4 py-8">
-        <h1 className="text-xl font-bold">층 가게 이력</h1>
-        <p className="mt-4">이 층에는 인허가 기록이 없어요.</p>
-        <Link
-          href={`/place/${pnu}`}
-          className="min-h-touch mt-2 inline-flex items-center underline"
-        >
-          필지의 다른 층 보기
-        </Link>
+      <main className={PAGE_MAIN}>
+        <div className={PANEL}>
+          <h1 className={TYPE.pageTitle}>층 가게 이력</h1>
+          <p className="mt-4">이 층에는 인허가 기록이 없어요.</p>
+          <Link
+            href={`/place/${pnu}`}
+            className="min-h-touch mt-2 inline-flex items-center underline"
+          >
+            필지의 다른 층 보기
+          </Link>
+        </div>
       </main>
     );
   }
@@ -72,20 +75,22 @@ export default async function FloorPage({ params }: { params: Params }) {
   const recent = recentFirst(data.history);
   return (
     <CorrectionProvider pnu={data.pnu} floor={data.floor} records={recent} dataAsOf={dataAsOf}>
-      <main className="max-w-page mx-auto space-y-6 px-4 py-8">
-        <header>
-          <h1 className="text-xl font-bold break-words">
-            {data.jibun_label} {floorLabel(data.floor)}
+      <main className={PAGE_MAIN}>
+        {/* 첫 면: 이 층이 어디인지와 요약 숫자 (T-141 — 층 이름이 이 화면의 주인공, docs/40 §4.4-1·2) */}
+        <header className={PANEL}>
+          <h1>
+            <span className="text-muted block text-sm font-medium">{data.jibun_label}</span>{" "}
+            <span className={`${TYPE.heroTitle} mt-1 block`}>{floorLabel(data.floor)}</span>
           </h1>
           <Link
             href={`/place/${data.pnu}`}
-            className="text-muted min-h-touch inline-flex items-center text-sm underline"
+            className="text-muted hover:text-brand-hover min-h-touch -mb-2 inline-flex items-center text-sm underline underline-offset-4"
           >
             필지의 다른 층 보기
           </Link>
+          <SummaryFacts data={data} />
         </header>
-        <SummaryChips data={data} />
-        <div className="space-y-3">
+        <div className={PANEL}>
           <FloorChronicle history={data.history} dataAsOf={dataAsOf} />
           <FloorKinds history={data.history} licenseKinds={data.license_kinds} />
         </div>
@@ -95,11 +100,14 @@ export default async function FloorPage({ params }: { params: Params }) {
           basis={baseRateBasis(data.history, data.base_rate_kinds)}
         />
         <PlaceNotices notices={data.notices} pnu={data.pnu} />
-        <FloorBizCounts records={data.history} />
-        <section aria-labelledby="timeline-title" className="space-y-2">
-          <h2 id="timeline-title" className="font-bold">
-            이 층을 거쳐간 가게 <span className="text-muted text-sm font-normal">최근 순</span>
-          </h2>
+        <section aria-labelledby="timeline-title" className={PANEL}>
+          <header className="mb-4">
+            <h2 id="timeline-title" className={TYPE.sectionTitle}>
+              이 층을 거쳐간 가게
+            </h2>
+            <p className={`${TYPE.lead} mt-1`}>최근 순</p>
+          </header>
+          <FloorBizCounts records={data.history} />
           <FloorTimeline
             history={recent}
             licenseKinds={data.license_kinds}
@@ -109,8 +117,8 @@ export default async function FloorPage({ params }: { params: Params }) {
             label="층 이력"
           />
         </section>
-        <HelpfulPrompt />
-        <div className="space-y-2">
+        <div className={`${OUTSIDE_PANEL} space-y-6 pt-4`}>
+          <HelpfulPrompt />
           <CorrectionButton />
         </div>
       </main>
@@ -118,25 +126,32 @@ export default async function FloorPage({ params }: { params: Params }) {
   );
 }
 
-/** 요약 칩 (docs/40 §4.4-2) */
-function SummaryChips({ data }: { data: FloorData }) {
+/**
+ * 요약 숫자 (docs/40 §4.4-2 — T-141에서 칩 모양을 숫자 + 설명으로 바꿨다. 칩은 누르는 단추 모양이라
+ * 정보에 쓰지 않는다). 숫자는 크게, 설명은 그 아래 한 줄(docs/40 §1-3). 값이 없으면 "알 수 없음"
+ */
+function SummaryFacts({ data }: { data: FloorData }) {
   const { summary } = data;
-  const median =
-    summary.median_closed_tenure_days === null
-      ? "폐업 업소 영업기간 중앙값 알 수 없음"
-      : `폐업 업소 영업기간 중앙값 ${formatMonths(daysToMonths(summary.median_closed_tenure_days))}`;
-  const chips = [
-    `거쳐간 업소 ${formatCount(summary.records_since_2005)}곳(2005년 이후)`,
-    median,
-    `지금 영업 중 ${formatCount(summary.open_now_count)}곳`,
+  const median = summary.median_closed_tenure_days;
+  const facts = [
+    {
+      value: `${formatCount(summary.records_since_2005)}곳`,
+      label: "거쳐간 업소(2005년 이후)",
+    },
+    {
+      value: median === null ? "알 수 없음" : formatMonths(daysToMonths(median)),
+      label: "폐업 업소 영업기간 중앙값",
+    },
+    { value: `${formatCount(summary.open_now_count)}곳`, label: "지금 영업 중" },
   ];
   return (
-    <ul aria-label="요약" className="flex flex-wrap gap-2">
-      {chips.map((chip) => (
-        <li key={chip} className="bg-surface rounded-full px-3 py-1 text-sm">
-          {chip}
-        </li>
+    <dl aria-label="요약" className="border-line mt-5 grid grid-cols-3 gap-3 border-t pt-5">
+      {facts.map((fact) => (
+        <div key={fact.label} className="flex flex-col-reverse justify-end">
+          <dt className="text-muted mt-1 text-sm">{fact.label}</dt>
+          <dd className={TYPE.stat}>{fact.value}</dd>
+        </div>
       ))}
-    </ul>
+    </dl>
   );
 }

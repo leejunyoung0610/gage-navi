@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { PAGE_MAIN, PANEL, TYPE } from "@/components/ui";
 import { formatDate } from "@/lib/format";
 import {
   CORRECTION_CONTACT_TEXT,
@@ -22,57 +23,59 @@ export function TermsBody({
   operatorName?: string | null;
 }) {
   return (
-    <main className="max-w-page mx-auto space-y-8 px-4 py-8">
-      <header className="space-y-2">
-        <h1 className="text-xl font-bold">이용약관</h1>
-        {pending.effectiveDate ? (
-          <p className="text-muted text-sm">시행일: {formatDate(pending.effectiveDate)}</p>
-        ) : null}
-      </header>
-      <ol className="space-y-6">
-        {TERMS_ARTICLES.map((article, index) => (
-          <li key={article.id}>
-            <section aria-labelledby={`terms-${article.id}`} className="space-y-2">
-              <h2 id={`terms-${article.id}`} className="font-bold">
-                제{index + 1}조 {article.title}
-              </h2>
-              {article.paragraphs.map((text) => (
-                <p key={text}>{text}</p>
-              ))}
-              {article.link ? (
-                <p>
-                  <Link
-                    href={article.link.href}
-                    className="min-h-touch inline-flex items-center underline"
-                  >
-                    {article.link.label}
-                  </Link>
-                </p>
-              ) : null}
-            </section>
-          </li>
-        ))}
-      </ol>
-      <section aria-labelledby="terms-operator" className="space-y-2">
-        <h2 id="terms-operator" className="font-bold">
-          운영자와 연락 방법
-        </h2>
-        <p>
-          {OPERATOR_TEXT}
-          {operatorName ? ` 운영자: ${operatorName}` : ""}
-        </p>
-        <p>
-          {REPOSITORY_TEXT}{" "}
-          <a
-            href={REPOSITORY_URL}
-            className="min-h-touch inline-flex items-center break-all underline"
-          >
-            {REPOSITORY_URL}
-          </a>
-        </p>
-        <p>{CORRECTION_CONTACT_TEXT}</p>
-        {pending.email ? <p>{otherContactText(pending.email)}</p> : null}
-      </section>
+    <main className={PAGE_MAIN}>
+      <div className={`${PANEL} space-y-8`}>
+        <header className="space-y-2">
+          <h1 className={TYPE.pageTitle}>이용약관</h1>
+          {pending.effectiveDate ? (
+            <p className="text-muted text-sm">시행일: {formatDate(pending.effectiveDate)}</p>
+          ) : null}
+        </header>
+        <ol className="space-y-6">
+          {TERMS_ARTICLES.map((article, index) => (
+            <li key={article.id}>
+              <section aria-labelledby={`terms-${article.id}`} className="space-y-2">
+                <h2 id={`terms-${article.id}`} className="text-xl font-bold">
+                  제{index + 1}조 {article.title}
+                </h2>
+                {article.paragraphs.map((text) => (
+                  <p key={text}>{text}</p>
+                ))}
+                {article.link ? (
+                  <p>
+                    <Link
+                      href={article.link.href}
+                      className="min-h-touch inline-flex items-center underline"
+                    >
+                      {article.link.label}
+                    </Link>
+                  </p>
+                ) : null}
+              </section>
+            </li>
+          ))}
+        </ol>
+        <section aria-labelledby="terms-operator" className="space-y-2">
+          <h2 id="terms-operator" className="text-xl font-bold">
+            운영자와 연락 방법
+          </h2>
+          <p>
+            {OPERATOR_TEXT}
+            {operatorName ? ` 운영자: ${operatorName}` : ""}
+          </p>
+          <p>
+            {REPOSITORY_TEXT}{" "}
+            <a
+              href={REPOSITORY_URL}
+              className="min-h-touch inline-flex items-center break-all underline"
+            >
+              {REPOSITORY_URL}
+            </a>
+          </p>
+          <p>{CORRECTION_CONTACT_TEXT}</p>
+          {pending.email ? <p>{otherContactText(pending.email)}</p> : null}
+        </section>
+      </div>
     </main>
   );
 }

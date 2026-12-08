@@ -7,6 +7,7 @@ import { CorrectionButton, CorrectionProvider } from "@/components/CorrectionShe
 import { FloorTimeline } from "@/components/FloorTimeline";
 import { PlaceMap } from "@/components/PlaceMap";
 import { RelatedParcels } from "@/components/RelatedParcels";
+import { OUTSIDE_PANEL, PAGE_MAIN, PANEL, TYPE } from "@/components/ui";
 import { formatCount } from "@/lib/format";
 import { fetchPlace, fetchSnapshotMonth } from "@/lib/place";
 
@@ -30,12 +31,14 @@ async function NoHistory() {
   const month = await fetchSnapshotMonth();
   const basis = month ? `${month.slice(0, 4)}년 ${Number(month.slice(5, 7))}월 기준 ` : "";
   return (
-    <main className="max-w-page mx-auto px-4 py-8">
-      <h1 className="text-xl font-bold">필지 가게 이력</h1>
-      <p className="mt-4">이 필지에는 {basis}인허가 기록이 없어요.</p>
-      <Link href="/" className="min-h-touch mt-2 inline-flex items-center underline">
-        다른 주소 찾기
-      </Link>
+    <main className={PAGE_MAIN}>
+      <div className={PANEL}>
+        <h1 className={TYPE.pageTitle}>필지 가게 이력</h1>
+        <p className="mt-4">이 필지에는 {basis}인허가 기록이 없어요.</p>
+        <Link href="/" className="min-h-touch mt-2 inline-flex items-center underline">
+          다른 주소 찾기
+        </Link>
+      </div>
     </main>
   );
 }
@@ -60,21 +63,26 @@ export default async function PlacePage({ params }: { params: Params }) {
       records={data.history_without_floor}
       dataAsOf={dataAsOf}
     >
-      <main className="max-w-page mx-auto space-y-6 px-4 py-8">
-        <header>
-          <h1 className="text-xl font-bold break-words">{data.jibun_label}</h1>
-          {data.road_addr && <p className="text-muted break-words">{data.road_addr}</p>}
+      <main className={PAGE_MAIN}>
+        {/* 쪽 제목은 면 밖 바탕 위 — 제목만 든 면을 만들지 않고 면 제목과 위계를 가른다(T-141 검토) */}
+        <header className={`${OUTSIDE_PANEL} pt-3 pb-1`}>
+          <h1 className={TYPE.pageTitle}>{data.jibun_label}</h1>
+          {data.road_addr && <p className="text-muted mt-1">{data.road_addr}</p>}
         </header>
         {/* 건물 단면이 먼저 — 검색 다음 화면의 할 일은 층 고르기(docs/40 §4.3·§13.2, T-133). 지도는 위치 확인용 */}
         <BuildingSection pnu={data.pnu} floors={data.floors} licenseKinds={data.license_kinds} />
-        {data.location && <PlaceMap lat={data.location.lat} lng={data.location.lng} />}
+        {data.location && (
+          <div className={PANEL}>
+            <PlaceMap lat={data.location.lat} lng={data.location.lng} />
+          </div>
+        )}
         <RelatedParcels pnu={data.pnu} jibunLabel={data.jibun_label} />
         {data.records_without_floor > 0 && (
-          <section aria-labelledby="floorless-title" className="space-y-2">
-            <h2 id="floorless-title" className="font-bold">
+          <section aria-labelledby="floorless-title" className={PANEL}>
+            <h2 id="floorless-title" className={TYPE.sectionTitle}>
               층을 알 수 없는 기록 {formatCount(data.records_without_floor)}건
             </h2>
-            <p className="text-muted text-sm">
+            <p className={`${TYPE.lead} mt-1 mb-2`}>
               신고 주소에 층이 적혀 있지 않아 어느 층의 가게인지 알 수 없는 기록이에요. 층별 이력과
               통계에는 포함되지 않았어요.
             </p>
@@ -86,7 +94,9 @@ export default async function PlacePage({ params }: { params: Params }) {
             />
           </section>
         )}
-        <CorrectionButton />
+        <div className={`${OUTSIDE_PANEL} pt-4`}>
+          <CorrectionButton />
+        </div>
       </main>
     </CorrectionProvider>
   );

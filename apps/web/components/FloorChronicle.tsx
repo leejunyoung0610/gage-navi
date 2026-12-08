@@ -3,6 +3,7 @@
  * 위치는 비율(%)로, 글자 크기는 화면 폭과 상관없이 같다. 색만으로 구분하지 않도록
  * 영업 중은 화살표, 폐업은 끝 선(얇은 줄에서는 더 얇은 막대), 휴업은 점선 테두리, 몰린 날은 ▼.
  */
+import { TYPE } from "@/components/ui";
 import { buildChronicle, laneSize, type ChronicleBar } from "@/lib/chronicle";
 import { formatCount } from "@/lib/format";
 import type { TimelineRecord } from "@/lib/timeline";
@@ -141,17 +142,17 @@ export function FloorChronicle({
   const ended = ["폐업", ...chart.others.map((o) => o.label)].join("·");
   return (
     <section aria-labelledby="chronicle-title">
-      <h2 id="chronicle-title" className="font-bold">
+      <h2 id="chronicle-title" className={TYPE.sectionTitle}>
         연도별 영업 기간
       </h2>
-      <p className="text-muted text-sm">
+      <p className={`${TYPE.lead} mt-1`}>
         막대 하나가 기록 하나예요. 기간이 겹치면 줄을 나눠 그렸어요.
       </p>
       <div
         role="img"
         aria-label={summary}
         data-testid="floor-chronicle"
-        className="relative mt-2"
+        className="relative mt-5 tabular-nums"
         style={{ height: TOP + plotHeight + AXIS }}
       >
         {/* 그림 영역: 왼쪽은 첫 연도 글자 반, 오른쪽은 영업 중 화살표 자리를 남긴다 */}

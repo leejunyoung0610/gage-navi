@@ -50,6 +50,27 @@ test("층 페이지 360px — 기준율 표시, 타임라인 전체 보기, 정�
   await expectNoHorizontalScroll(page);
 });
 
+test("층 페이지 첫 면 — 층 이름이 제목, 요약은 칩이 아니라 숫자 + 설명 (T-141)", async ({
+  page,
+}) => {
+  await page.goto(`/place/${PNU}/1`);
+  // 화면 읽기 이름은 "{지번} {층}" 그대로(지번 위 · 층 아래 두 줄)
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "가상특별시 가상구 아주긴이름의가상동 1234-5678 1층",
+  );
+  const summary = page.getByRole("definition").first().locator("xpath=ancestor::dl");
+  await expect(summary).toHaveAttribute("aria-label", "요약");
+  for (const label of ["거쳐간 업소(2005년 이후)", "폐업 업소 영업기간 중앙값", "지금 영업 중"]) {
+    await expect(summary.getByRole("term").filter({ hasText: label })).toBeVisible();
+  }
+  // 숫자가 설명 위(보이는 순서) — 숫자 칸의 위쪽이 설명 칸보다 위
+  const first = summary.locator("div").first();
+  const numberBox = await first.getByRole("definition").boundingBox();
+  const labelBox = await first.getByRole("term").boundingBox();
+  expect(numberBox!.y).toBeLessThan(labelBox!.y);
+  await expectNoHorizontalScroll(page);
+});
+
 test("층 페이지 360px — 기준율 숨김(층 규모 검증 미통과)", async ({ page }) => {
   await page.goto(`/place/${PNU}/B1`);
   await expect(

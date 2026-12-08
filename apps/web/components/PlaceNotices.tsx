@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { PANEL, TYPE } from "@/components/ui";
+
 /** 층 이력 알림 문구 (docs/40 §4.4-4, 발생 조건은 docs/10 §7.1). 모르는 값은 보여주지 않는다 */
 export const NOTICE_TEXT: Record<string, string> = {
   // 겹침은 여러 점포일 수도 신고 지연일 수도 있다(analysis/README §4.1) — 함께 영업했다고 단정하지 않는다
@@ -17,16 +19,20 @@ export function PlaceNotices({ notices, pnu }: { notices: readonly string[]; pnu
   const known = notices.filter((notice) => notice in NOTICE_TEXT);
   if (known.length === 0) return null;
   return (
-    <section aria-label="알아 둘 점" className="bg-surface space-y-2 rounded-xl p-4">
-      <h2 className="font-bold">알아 둘 점</h2>
-      <ul className="list-disc space-y-1 pl-5">
+    <section aria-label="알아 둘 점" className={PANEL}>
+      <h2 className={TYPE.sectionTitle}>알아 둘 점</h2>
+      {/* (T-141) 알림마다 줄을 나눠 한 알림을 한 덩어리로 읽게 한다 */}
+      <ul className="divide-line mt-3 divide-y">
         {known.map((notice) => (
-          <li key={notice}>
+          <li key={notice} className="py-3 last:pb-0">
             {NOTICE_TEXT[notice]}
             {notice === "pre_2005_floor_missing" && (
               <>
                 {" "}
-                <Link href={`/place/${pnu}`} className="underline">
+                <Link
+                  href={`/place/${pnu}`}
+                  className="hover:text-brand-hover font-semibold underline underline-offset-4"
+                >
                   필지 페이지 보기
                 </Link>
               </>

@@ -10,10 +10,11 @@ export const MENU = [
   { href: "/methodology", label: "데이터와 방법" },
 ] as const;
 
+// (T-141) 서비스명과 메뉴를 한 줄(높이 48px, 데스크톱 64px)에 둔다 — 두 줄이던 헤더가 첫 화면을 차지했다
 export function SiteHeader() {
   return (
-    <header className="border-line border-b">
-      <div className="max-w-page lg:max-w-wide mx-auto px-4">
+    <header className="border-line bg-raised border-b">
+      <div className="max-w-page lg:max-w-wide mx-auto flex h-12 items-center justify-between px-5 lg:h-16">
         <Link
           href="/"
           className="text-brand min-h-touch inline-flex items-center text-xl font-bold"
@@ -21,12 +22,12 @@ export function SiteHeader() {
           {SITE_NAME}
         </Link>
         <nav aria-label="주 메뉴" className="hidden lg:block">
-          <ul className="-mx-2 flex flex-wrap">
+          <ul className="flex gap-1">
             {MENU.map((item) => (
               <li key={item.href}>
                 <Link
                   href={item.href}
-                  className="text-ink hover:text-brand-hover min-h-touch inline-flex items-center px-2"
+                  className="text-muted hover:text-brand-hover min-h-touch hover:bg-chip inline-flex items-center rounded-lg px-3 text-sm font-medium"
                 >
                   {item.label}
                 </Link>

@@ -224,9 +224,10 @@ describe("BuildingSection — 화면", () => {
     expect(marks.map((m) => m.getAttribute("data-open"))).toEqual(["false", "true", "true"]);
     for (const mark of marks) {
       expect(mark.getAttribute("aria-hidden")).toBe("true");
-      // 모양: 영업 중은 채운 네모, 없으면 빈 자리(체크 상자로 읽히는 테두리 네모를 쓰지 않는다)
+      // 모양: 영업 중은 채운 네모(진초록 안내판 위 라임 — 불 켜진 창, T-141), 없으면 빈 자리
+      // (체크 상자로 읽히는 테두리 네모를 쓰지 않는다)
       const open = mark.getAttribute("data-open") === "true";
-      expect(mark.className.includes("bg-brand")).toBe(open);
+      expect(mark.className.includes("bg-signal")).toBe(open);
       expect(mark.className).not.toMatch(/\bborder/);
       // 같은 줄(링크)에 글자
       expect(mark.closest("a")!.textContent).toMatch(/지금 영업 중/);

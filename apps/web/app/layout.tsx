@@ -37,7 +37,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="ko">
-      <body className="text-ink flex min-h-dvh flex-col bg-raised pb-16 font-sans antialiased lg:pb-0">
+      <body className="text-ink bg-surface flex min-h-dvh flex-col pb-16 font-sans antialiased lg:pb-0">
         <SiteHeader />
         <div className="flex-1">
           <Providers>{children}</Providers>

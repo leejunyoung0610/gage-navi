@@ -7,6 +7,7 @@ import { ExamplePlaceLink, HomeFeatures } from "@/components/home/HomeExtras";
 import { FloorScaleRates } from "@/components/home/FloorScaleRates";
 import { HomeKeyNumbers } from "@/components/home/HomeKeyNumbers";
 import { PinControl, PinList } from "@/components/home/PinCompare";
+import { PANEL, TYPE } from "@/components/ui";
 import type { BizCategoriesData } from "@/lib/biz";
 import type { HomeCard } from "@/lib/home";
 import { homeHref, type HomeState, type HomeTab } from "@/lib/home-state";
@@ -84,9 +85,9 @@ export function HomeSheet({ model }: { model: HomeModel }) {
   return (
     <section
       aria-labelledby="sheet-title"
-      className="border-line bg-raised sticky bottom-16 z-20 max-h-[75dvh] overflow-y-auto rounded-t-2xl border border-b-0 px-4 pt-3 pb-1 lg:hidden"
+      className="border-line bg-raised sticky bottom-16 z-20 max-h-[75dvh] overflow-y-auto rounded-t-2xl border border-b-0 px-5 pt-3 pb-1 lg:hidden"
     >
-      <h2 id="sheet-title" className="font-bold">
+      <h2 id="sheet-title" className="text-xl font-bold">
         {areaName(model)}
       </h2>
       <PinControl state={model.state} name={areaName(model)} />
@@ -104,7 +105,7 @@ export function HomeSheet({ model }: { model: HomeModel }) {
           <span className="group-open:hidden">자세히 보기</span>
           <span className="hidden group-open:inline">접기</span>
         </summary>
-        <div className="space-y-6 pt-2">
+        <div className="divide-line divide-y *:py-5 [&>*:first-child]:pt-2">
           <p className="text-muted">{HOME_DESCRIPTION}</p>
           <Area model={model} prefix="sheet" />
           <BizSection
@@ -129,8 +130,8 @@ const TAB_LABELS: Record<HomeTab, string> = { summary: "요약", area: "폐업�
 export function DesktopPanel({ model }: { model: HomeModel }) {
   const { state } = model;
   return (
-    <section aria-labelledby="panel-title" className="hidden lg:block">
-      <h2 id="panel-title" className="text-2xl font-bold">
+    <section aria-labelledby="panel-title" className={`${PANEL} hidden lg:block`}>
+      <h2 id="panel-title" className={TYPE.sectionTitle}>
         {areaName(model)}
       </h2>
       <PinControl state={state} name={areaName(model)} />
@@ -154,7 +155,8 @@ export function DesktopPanel({ model }: { model: HomeModel }) {
           })}
         </ul>
       </nav>
-      <div className="mt-4 space-y-6">
+      {/* (T-141) 상세 안의 묶음은 줄로 나눈다 — 묶음 제목이 본문 크기라 여백만으로는 경계가 흐렸다 */}
+      <div className="divide-line divide-y *:py-5 [&>*:first-child]:pt-4 [&>*:last-child]:pb-0">
         {state.tab === "summary" ? (
           <>
             <KeyNumbers model={model} />
