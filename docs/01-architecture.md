@@ -80,7 +80,8 @@ gage-navi/
 ├── docker-compose.yml
 ├── deploy/                       # 운영 VM: compose.prod.yml, Caddyfile, 백업·복원·cron, README(실행 순서) — T-081
 ├── .env.example
-├── Makefile                       # make setup | check | test | dev | e2e | gen-api
+├── Makefile                       # make setup | check | test | dev | e2e | e2e-full | gen-api
+├── scripts/check_copy.py          # 금지 표현 검사 (docs/40 §6 "검사 범위", T-037). make check-copy
 ├── services/api/
 │   ├── pyproject.toml
 │   ├── alembic/
@@ -121,7 +122,7 @@ gage-navi/
 │   │   ├── manifest.ts, robots.ts, sitemap.xml/route.ts, sitemaps/[file]/route.ts
 │   ├── components/                # docs/40 §5 컴포넌트 목록
 │   ├── lib/                       # api-client(생성 타입), profile-store, format(ko)
-│   └── tests/e2e/
+│   └── tests/e2e/, tests/e2e-full/   # e2e-full: 실제 스택 정정 흐름 (docs/50 §8, T-037)
 ├── data/                          # 원천 데이터 파일 (gitignore). data/README.md에 출처·다운로드일 기록
 └── storage/                       # 공고 첨부 원문 등 앱이 쓰는 파일 (gitignore, STORAGE_DIR)
 ```

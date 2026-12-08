@@ -1,12 +1,14 @@
 # docs/50-quality.md §8. 각 작업은 Makefile 타깃을 그대로 실행한다 (로컬 `make check`와 같은 검사).
-# e2e-full·mutation 작업은 해당 티켓에서 추가한다. security(의존성 취약점, 주 1회)는 security.yml(T-082).
+# mutation 작업은 해당 티켓에서 추가한다. security(의존성 취약점, 주 1회)는 security.yml(T-082).
 name: ci
 
-# main push에는 api-check·web-check·e2e가 돈다(README 배지가 main 상태를 보여 준다). 통합 테스트는 PR에서만.
+# main push에는 api-check·web-check·e2e·e2e-full이 돈다(README 배지가 main 상태를 보여 준다). 통합 테스트는 PR에서만.
+# 수동 실행(workflow_dispatch)은 게이트 판정 때 e2e-full을 포함해 돌린다(docs/50 §8, T-037).
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -92,8 +94,8 @@ jobs:
       - name: 의존성 설치
         run: pnpm install --frozen-lockfile
         working-directory: apps/web
-      # check_copy는 T-037에서 추가
-      - name: eslint · tsc · prettier · vitest · gen:api 차이 검사
+      # 금지 표현 검사(make check-copy, T-037)는 check-web 안에서 돈다 — 범위는 docs/40 §6 "검사 범위"
+      - name: eslint · tsc · prettier · vitest · gen:api 차이 검사 · 금지 표현 검사
         run: make check-web
 
   # Playwright 전체(make e2e) — 프로덕션 빌드 + 가상 API(tests/e2e/mock-api.mjs). 외부 API는 부르지 않는다 (T-106)
@@ -134,3 +136,104 @@ jobs:
           name: playwright-test-results
           path: apps/web/test-results/
           retention-days: 7
+
+  # 실제 스택(docker compose db+api+web) 정정 흐름 — docs/50 §8 e2e-full (T-037).
+  # main push·수동 실행에서만 돈다. PR에서는 돌지 않아 필수 검사가 아니다.
+  # 비밀번호·비밀 값은 이 작업에서 새로 만든 시험용 값(로그에 가림)이고, 데이터는 가상 예시 시드다.
+  e2e-full:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.0 # 이 액션은 v10 같은 메이저 태그가 없다
+        with:
+          working-directory: services/api
+          enable-cache: true
+      - name: API 의존성 설치 (마이그레이션·시드를 이 러너에서 돌린다)
+        run: uv sync --locked
+        working-directory: services/api
+      - uses: pnpm/action-setup@v6 # 버전은 package.json의 packageManager를 따른다
+        with:
+          package_json_file: apps/web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - name: 웹 의존성 설치 (Playwright)
+        run: pnpm install --frozen-lockfile
+        working-directory: apps/web
+      - name: 시험용 .env (이 작업에서 새로 만든 값)
+        run: |
+          db_password=$(openssl rand -hex 16)
+          revalidate_secret=$(openssl rand -hex 24)
+          ssr_secret=$(openssl rand -hex 24)
+          admin_password=$(openssl rand -hex 16)
+          for value in "$db_password" "$revalidate_secret" "$ssr_secret" "$admin_password"; do
+            echo "::add-mask::$value"
+          done
+          umask 077
+          cat > .env <<EOF
+          POSTGRES_PASSWORD=$db_password
+          APP_ENV=ci
+          TZ=Asia/Seoul
+          CORS_ALLOWED_ORIGINS=http://localhost:3000
+          REVALIDATE_SECRET=$revalidate_secret
+          API_SSR_SECRET=$ssr_secret
+          INDEXING_ENABLED=false
+          EOF
+          {
+            echo "DATABASE_URL=postgresql+asyncpg://gagenavi:$db_password@localhost:55432/gagenavi"
+            echo "E2E_ADMIN_USERNAME=e2e-admin"
+            echo "E2E_ADMIN_PASSWORD=$admin_password"
+          } >> "$GITHUB_ENV"
+      - name: db 기동
+        run: docker compose up -d --wait db
+      - name: 마이그레이션
+        run: uv run alembic upgrade head
+        working-directory: services/api
+      - name: 가상 예시 시드 · 시험용 관리자 계정
+        run: uv run python -m tests.e2e_full_seed
+        working-directory: services/api
+      - name: api · web 빌드 · 기동 (docker-compose.yml 그대로)
+        run: docker compose up -d --build api web
+      - name: 스택 준비 기다리기
+        run: |
+          for _ in $(seq 1 90); do
+            if curl -fsS -o /dev/null http://localhost:8000/api/v1/health \
+              && curl -fsS -o /dev/null http://localhost:3000/terms; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose ps
+          exit 1
+      - name: Playwright 버전
+        id: playwright
+        run: echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+        working-directory: apps/web
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Chromium 시스템 라이브러리
+        run: pnpm exec playwright install-deps chromium
+        working-directory: apps/web
+      - name: Playwright (실제 스택 — 정정 요청 → 숨김 → 재생성 → 화면 반영)
+        run: make e2e-full
+      - name: 실패 시 컨테이너 상태·로그
+        if: failure()
+        run: |
+          docker compose ps
+          docker compose logs --no-color --tail 200 api web
+      - name: 실패 시 trace 올리기
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-e2e-full-results
+          path: apps/web/test-results/
+          retention-days: 7
+      - name: 스택 내리기
+        if: always()
+        run: docker compose down -v
